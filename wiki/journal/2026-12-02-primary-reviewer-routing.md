@@ -1,7 +1,8 @@
 ---
-issue: 'https://github.com/JFusco/agent-review-workflows/issues/122'
+issue: 'https://github.com/jfusco/agent-review-workflows/issues/122'
 topics: [review-agent-profiles]
 plans: [2026-12-02-fix-primary-reviewer-routing-for-issue-122-3acbcc0559.md]
+issues: ['https://github.com/jfusco/agent-review-workflows/issues/122']
 ---
 # Select the primary independent reviewer
 
