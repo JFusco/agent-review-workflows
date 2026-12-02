@@ -52,6 +52,16 @@ PROVIDER_EFFORTS = {
     'codex': frozenset({'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'}),
 }
 REVIEWER_EFFORTS = PROVIDER_EFFORTS['claude'] | PROVIDER_EFFORTS['codex']
+CLAUDE_ALIAS_FAMILIES = {
+    'best': 'opus',
+    'fable': 'fable',
+    'haiku': 'haiku',
+    'opus': 'opus',
+    'opusplan': 'opus',
+    'opus[1m]': 'opus',
+    'sonnet': 'sonnet',
+    'sonnet[1m]': 'sonnet',
+}
 DEFAULT_PROFILES = {
     'review-plan': {
         'reviewer': {'model': 'claude-opus-5-5', 'effort': 'high'},
@@ -1519,9 +1529,13 @@ def extract_response(state, call_dir):
         session = envelope.get('session_id')
         used = list(envelope.get('modelUsage', {}).keys())
         if used:
-            if any(x != model for x in used):
+            reported = used[0]
+            family = (CLAUDE_ALIAS_FAMILIES.get(model) if who == 'opus' and
+                      state.get('reviewer_alias_usage') is True else None)
+            matches_alias = family and re.fullmatch(rf'claude-(?:[0-9]+-)*{family}(?:-[0-9]+)+', reported)
+            if len(used) != 1 or (reported != model and not matches_alias):
                 raise ReviewError(f'Unexpected model in Claude usage: {used}')
-            observed.update(model=model, source='Claude modelUsage')
+            observed.update(model=reported, source='Claude modelUsage')
     else:
         session = None
         for line in (call_dir / 'stdout.log').read_text().splitlines():
@@ -2671,7 +2685,7 @@ def initialize(args):
         base = result.stdout.strip()
     run_id = str(uuid.uuid4())
     state = {'schema_version': 3 if args.mode in ('implementation', 'plan') else 2, 'run_id': run_id, 'project': str(project), 'mode': args.mode,
-             'codex_binary': codex_binary, 'claude_binary': claude_binary,
+             'codex_binary': codex_binary, 'claude_binary': claude_binary, 'reviewer_alias_usage': True,
              'agent_profile': agent_profile, 'agent_providers': agent_providers, 'agent_fallbacks': agent_fallbacks,
              'agent_selections': {}, 'fallback_history': [],
              'scope': sorted(set(scope)), 'requirements': requirements, 'plan_file': str(Path(args.plan).expanduser().resolve()) if args.plan else None,
@@ -2724,6 +2738,7 @@ def initialize(args):
         original['plan_protocol_version'] = 2
         original['research_contract_version'] = 1
         original['research_access'] = state['research_access']
+    original['reviewer_alias_usage'] = state['reviewer_alias_usage']
     write_new(run / 'original.json', original)
     save(run, state)
     render(run, state)
