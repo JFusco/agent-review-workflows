@@ -51,6 +51,17 @@ PROVIDER_EFFORTS = {
     'claude': frozenset({'low', 'medium', 'high', 'xhigh', 'max'}),
     'codex': frozenset({'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'}),
 }
+REVIEWER_EFFORTS = PROVIDER_EFFORTS['claude'] | PROVIDER_EFFORTS['codex']
+CLAUDE_ALIAS_FAMILIES = {
+    'best': 'opus',
+    'fable': 'fable',
+    'haiku': 'haiku',
+    'opus': 'opus',
+    'opusplan': 'opus',
+    'opus[1m]': 'opus',
+    'sonnet': 'sonnet',
+    'sonnet[1m]': 'sonnet',
+}
 DEFAULT_PROFILES = {
     'review-plan': {
         'reviewer': {'model': 'claude-opus-5-5', 'effort': 'high'},
@@ -144,13 +155,26 @@ def validate_setting(role_name, field, value, source, provider=None):
     if any(char.isspace() for char in value):
         raise ReviewError(f'{source}.{role_name}.{field} cannot contain whitespace.')
     if field == 'effort':
-        provider = provider or ROLE_PROVIDERS[role_name]
-        if value not in PROVIDER_EFFORTS[provider]:
-            choices = ', '.join(sorted(PROVIDER_EFFORTS[provider]))
+        efforts = PROVIDER_EFFORTS[provider] if provider else REVIEWER_EFFORTS
+        if value not in efforts:
+            choices = ', '.join(sorted(efforts))
             raise ReviewError(f'{source}.{role_name}.effort must be one of: {choices}.')
 
 
-def validate_fallbacks(role_name, candidates):
+def reviewer_provider(settings):
+    model = settings.get('model', '')
+    if 'model' in settings:
+        validate_setting('reviewer', 'model', model, 'reviewer profile')
+    family = 'codex' if model.startswith('gpt-') else 'claude' if model.startswith('claude-') else None
+    provider = settings.get('provider', family or ROLE_PROVIDERS['reviewer'])
+    if provider not in ('claude', 'codex'):
+        raise ReviewError('Reviewer provider must be claude or codex.')
+    if family and provider != family:
+        raise ReviewError(f'Reviewer model {model} requires provider {family}, got {provider}.')
+    return provider
+
+
+def validate_fallbacks(role_name, candidates, *, new_run=False):
     if not isinstance(candidates, list) or len(candidates) > 2:
         raise ReviewError('fallbacks must be a list of at most two candidates.')
     if role_name == 'implementer' and candidates:
@@ -164,9 +188,10 @@ def validate_fallbacks(role_name, candidates):
         provider = candidate['provider']
         if provider not in ('claude', 'codex') or (role_name == 'coordinator' and provider != 'codex'):
             raise ReviewError('Fallback provider must preserve the role provider boundary.')
-        provider_role = 'reviewer' if provider == 'claude' else 'coordinator'
+        if new_run and role_name == 'reviewer':
+            reviewer_provider(candidate)
         for field in ('model', 'effort'):
-            validate_setting(provider_role, field, candidate[field], 'fallback')
+            validate_setting(role_name, field, candidate[field], 'fallback', provider)
         identity = tuple(candidate[k] for k in ('provider', 'model', 'effort'))
         if identity in seen:
             raise ReviewError('Duplicate fallback candidate.')
@@ -174,7 +199,7 @@ def validate_fallbacks(role_name, candidates):
     return copy.deepcopy(candidates)
 
 
-def validate_runtime_config(config):
+def validate_runtime_config(config, selected_skill=None):
     if not isinstance(config, dict):
         raise ReviewError('runtime.local.json must contain a JSON object.')
     unknown = set(config) - {'codex_binary', 'claude_binary', 'skills'}
@@ -202,21 +227,30 @@ def validate_runtime_config(config):
             if not isinstance(settings, dict):
                 raise ReviewError(f'{source}.{role_name} must be a JSON object.')
             unknown_settings = set(settings) - {'model', 'effort', 'fallbacks'}
+            if role_name == 'reviewer':
+                unknown_settings.discard('provider')
             if unknown_settings:
                 raise ReviewError(f'Unknown {source}.{role_name} keys: ' + ', '.join(sorted(unknown_settings)))
+            # At start a selected reviewer's CLI fields still participate in the pair.
+            # Validate its input vocabulary here and the resolved combination below.
+            provider = ROLE_PROVIDERS[role_name]
+            if role_name == 'reviewer':
+                if 'provider' in settings and settings['provider'] not in ('claude', 'codex'):
+                    raise ReviewError(f'{source}.reviewer.provider must be claude or codex.')
+                provider = None if skill_name == selected_skill else reviewer_provider(settings)
             for field, value in settings.items():
                 if field == 'fallbacks':
-                    validate_fallbacks(role_name, value)
-                else:
-                    validate_setting(role_name, field, value, source)
+                    validate_fallbacks(role_name, value, new_run=True)
+                elif field != 'provider':
+                    validate_setting(role_name, field, value, source, provider)
     return config
 
 
-def load_runtime_config():
-    return validate_runtime_config(read_json(RUNTIME_CONFIG) if RUNTIME_CONFIG.exists() else {})
+def load_runtime_config(selected_skill=None):
+    return validate_runtime_config(read_json(RUNTIME_CONFIG) if RUNTIME_CONFIG.exists() else {}, selected_skill)
 
 
-def validate_complete_profile(skill_name, profile, source, legacy_plan=False):
+def validate_complete_profile(skill_name, profile, source, providers, legacy_plan=False):
     expected = set(DEFAULT_PROFILES[skill_name]) - ({'researcher'} if legacy_plan else set())
     if not isinstance(profile, dict) or set(profile) != expected:
         roles = ', '.join(sorted(expected))
@@ -225,7 +259,7 @@ def validate_complete_profile(skill_name, profile, source, legacy_plan=False):
         if not isinstance(settings, dict) or set(settings) != {'model', 'effort'}:
             raise ReviewError(f'{source}.{role_name} must define exactly model and effort.')
         for field, value in settings.items():
-            validate_setting(role_name, field, value, source)
+            validate_setting(role_name, field, value, source, providers[role_name])
     return copy.deepcopy(profile)
 
 
@@ -235,24 +269,36 @@ def resolve_agent_profile(args, config):
     if 'researcher' not in profile and any(
             getattr(args, f'researcher_{field}', None) is not None for field in ('model', 'effort')):
         raise ReviewError('Only plan reviews have a researcher role.')
-    for role_name, settings in config.get('skills', {}).get(skill_name, {}).items():
-        profile[role_name].update({k: v for k, v in settings.items() if k != 'fallbacks'})
     if 'implementer' not in profile and any(
             getattr(args, f'implementer_{field}', None) is not None for field in ('model', 'effort')):
         raise ReviewError(f'{"Plan" if args.mode == "plan" else "Diff"} reviews do not have an implementer role.')
-    for role_name in profile:
-        for field in ('model', 'effort'):
+    configured = config.get('skills', {}).get(skill_name, {})
+    providers = {name: ROLE_PROVIDERS[name] for name in profile}
+    for role_name, defaults in profile.items():
+        settings = dict(configured.get(role_name, {}))
+        fields = ('model', 'effort', 'provider') if role_name == 'reviewer' else ('model', 'effort')
+        for field in fields:
             value = getattr(args, f'{role_name}_{field}', None)
             if value is not None:
-                validate_setting(role_name, field, value, 'start override')
-                profile[role_name][field] = value
-    return validate_complete_profile(skill_name, profile, 'resolved agent profile')
+                settings[field] = value
+        if role_name == 'reviewer':
+            providers[role_name] = reviewer_provider(settings)
+            if providers[role_name] == 'codex':
+                defaults['model'] = 'gpt-6.2-astra'
+        for field in ('model', 'effort'):
+            if field in settings:
+                defaults[field] = settings[field]
+        if role_name == 'implementer' and isinstance(defaults['model'], str) and defaults['model'].startswith('claude-'):
+            providers[role_name] = 'claude'
+    return validate_complete_profile(skill_name, profile, 'resolved agent profile', providers), providers
 
 
 def effective_profile(state):
     require_current_protocol(state)
     skill_name = MODE_TO_SKILL[state['mode']]
-    return validate_complete_profile(skill_name, state['agent_profile'], 'run agent profile',
+    providers = {name: primary_provider(state, name) for name in DEFAULT_PROFILES[skill_name]
+                 if name in state['agent_profile']}
+    return validate_complete_profile(skill_name, state['agent_profile'], 'run agent profile', providers,
                                      legacy_plan=state['mode'] == 'plan' and state['schema_version'] == 2)
 
 
@@ -285,10 +331,10 @@ def primary_provider(state, role_name):
         return ROLE_PROVIDERS[role_name]
     providers = state['agent_providers']
     if not isinstance(providers, dict) or set(providers) != set(state['agent_profile']):
-        raise ReviewError('Invalid saved role providers.')
+        raise ReviewError('Invalid saved role providers for run agent profile.')
     for name, provider in providers.items():
-        allowed = ('claude', 'codex') if name == 'implementer' else (ROLE_PROVIDERS[name],)
-        if provider not in allowed:
+        allowed = ('claude', 'codex') if name in ('reviewer', 'implementer') else (ROLE_PROVIDERS.get(name),)
+        if name not in ROLE_PROVIDERS or provider not in allowed:
             raise ReviewError('Saved provider violates the role provider boundary.')
     return providers[role_name]
 
@@ -1351,6 +1397,16 @@ def provider_cwd(state, run, call_dir, content):
     return run / 'executor'
 
 
+def invocation_session(argv):
+    """Return the session operand from a recorded provider resume command."""
+    if argv[1:2] == ['exec']:
+        return argv[-2] if argv[2:3] == ['resume'] else None
+    for index in range(1, len(argv) - 1):
+        if argv[index] == '--resume' and argv[index - 1] != '--model':
+            return argv[index + 1]
+    return None
+
+
 def execute_process(argv, cwd, input_text, call_dir, timeout, require_success=True):
     if ACTIVE_LOCK:
         assert_idle_group(ACTIVE_LOCK)
@@ -1360,7 +1416,7 @@ def execute_process(argv, cwd, input_text, call_dir, timeout, require_success=Tr
     if (call_dir / 'agent.json').exists():
         wire_text = prepare_transport(input_text, call_dir)
         agent = read_json(call_dir / 'agent.json')
-        session_mode = 'resumed' if 'resume' in argv or '--resume' in argv else 'fresh'
+        session_mode = 'resumed' if invocation_session(argv) is not None else 'fresh'
         print(f'Dispatch: {agent["model"]} ({agent["effort"]}); {session_mode} session; '
               f'{read_json(call_dir / "input-transport.json")["kind"]}; '
               f'{len(input_text.encode())} bytes / {len(input_text)} characters.', flush=True)
@@ -1473,9 +1529,13 @@ def extract_response(state, call_dir):
         session = envelope.get('session_id')
         used = list(envelope.get('modelUsage', {}).keys())
         if used:
-            if any(x != model for x in used):
+            reported = used[0]
+            family = (CLAUDE_ALIAS_FAMILIES.get(model) if who == 'opus' and
+                      state.get('reviewer_alias_usage') is True else None)
+            matches_alias = family and re.fullmatch(rf'claude-(?:[0-9]+-)*{family}(?:-[0-9]+)+', reported)
+            if len(used) != 1 or (reported != model and not matches_alias):
                 raise ReviewError(f'Unexpected model in Claude usage: {used}')
-            observed.update(model=model, source='Claude modelUsage')
+            observed.update(model=reported, source='Claude modelUsage')
     else:
         session = None
         for line in (call_dir / 'stdout.log').read_text().splitlines():
@@ -1494,9 +1554,8 @@ def extract_response(state, call_dir):
     expected_session = state['sessions'].get(who) if resumed else None
     if invocation.exists():
         argv = read_json(invocation)['argv']
-        resumed = 'resume' in argv or '--resume' in argv
-        expected_session = (argv[argv.index('--resume') + 1] if '--resume' in argv else
-                            argv[-2] if 'resume' in argv else None)
+        expected_session = invocation_session(argv)
+        resumed = expected_session is not None
     if not session and resumed:
         session = expected_session
     if not session:
@@ -2535,7 +2594,7 @@ def dispatch_summary(state):
         metadata = read_json(Path(call) / 'input-transport.json')
         argv = read_json(Path(call) / 'invocation.json')['argv']
         return {key: metadata[key] for key in ('kind', 'canonical_bytes', 'canonical_characters')} | {
-            'session': 'resumed' if 'resume' in argv or '--resume' in argv else 'fresh'}
+            'session': 'resumed' if invocation_session(argv) is not None else 'fresh'}
     except (ReviewError, OSError, ValueError, KeyError, TypeError):
         return {'error': 'Dispatch metadata unavailable; inspect the saved call.'}
 
@@ -2581,12 +2640,8 @@ def initialize(args):
     requirements = text_file(Path(args.requirements).expanduser().resolve())
     if not requirements.strip():
         raise ReviewError('Requirements must be nonempty.')
-    runtime_config = load_runtime_config()
-    agent_profile = resolve_agent_profile(args, runtime_config)
-    agent_providers = {name: ('claude' if name == 'implementer' and settings['model'].startswith('claude-')
-                              else ROLE_PROVIDERS[name]) for name, settings in agent_profile.items()}
-    for name, settings in agent_profile.items():
-        validate_setting(name, 'effort', settings['effort'], 'resolved agent profile', agent_providers[name])
+    runtime_config = load_runtime_config(MODE_TO_SKILL[args.mode])
+    agent_profile, agent_providers = resolve_agent_profile(args, runtime_config)
     configured = runtime_config.get('skills', {}).get(MODE_TO_SKILL[args.mode], {})
     agent_fallbacks = {name: validate_fallbacks(name, configured.get(name, {}).get('fallbacks', DEFAULT_FALLBACKS[name]))
                        for name in agent_profile}
@@ -2594,7 +2649,9 @@ def initialize(args):
         primary = {'provider': agent_providers[name], **agent_profile[name]}
         agent_fallbacks[name] = [candidate for candidate in candidates if candidate != primary]
     codex_binary = resolve_cli('codex', runtime_config)
-    claude_binary = resolve_cli('claude', runtime_config)
+    needs_claude = 'claude' in agent_providers.values() or any(
+        candidate['provider'] == 'claude' for candidates in agent_fallbacks.values() for candidate in candidates)
+    claude_binary = resolve_cli('claude', runtime_config) if needs_claude else None
     root = runs_root(args.runs_dir)
     if root == project or root.is_relative_to(project):
         raise ReviewError('Run artifacts must be outside the target project.')
@@ -2628,7 +2685,7 @@ def initialize(args):
         base = result.stdout.strip()
     run_id = str(uuid.uuid4())
     state = {'schema_version': 3 if args.mode in ('implementation', 'plan') else 2, 'run_id': run_id, 'project': str(project), 'mode': args.mode,
-             'codex_binary': codex_binary, 'claude_binary': claude_binary,
+             'codex_binary': codex_binary, 'claude_binary': claude_binary, 'reviewer_alias_usage': True,
              'agent_profile': agent_profile, 'agent_providers': agent_providers, 'agent_fallbacks': agent_fallbacks,
              'agent_selections': {}, 'fallback_history': [],
              'scope': sorted(set(scope)), 'requirements': requirements, 'plan_file': str(Path(args.plan).expanduser().resolve()) if args.plan else None,
@@ -2681,6 +2738,7 @@ def initialize(args):
         original['plan_protocol_version'] = 2
         original['research_contract_version'] = 1
         original['research_access'] = state['research_access']
+    original['reviewer_alias_usage'] = state['reviewer_alias_usage']
     write_new(run / 'original.json', original)
     save(run, state)
     render(run, state)
@@ -3061,7 +3119,7 @@ def usage_records(snapshot, call, argv):
         output = record['bytes'].decode('utf-8')
     except UnicodeError:
         return [], 'Provider output is not UTF-8.'
-    resumed = isinstance(argv, list) and ('--resume' in argv or 'resume' in argv)
+    resumed = isinstance(argv, list) and invocation_session(argv) is not None
     try:
         envelope = snapshot_json(snapshot, source)
     except ReviewError:
@@ -3280,8 +3338,9 @@ def build_parser():
     start.add_argument('--runs-dir')
     start.add_argument('--check', action='append', default=[], help='Authorized local check command; required for implementation and diff, without shell operators.')
     start.add_argument('--timeout', type=int, default=1800, help='Per-agent/check seconds; default 30 minutes, bounded to 1–14400.')
+    start.add_argument('--reviewer-provider', choices=('claude', 'codex'))
     start.add_argument('--reviewer-model')
-    start.add_argument('--reviewer-effort', choices=sorted(PROVIDER_EFFORTS['claude']))
+    start.add_argument('--reviewer-effort', choices=sorted(REVIEWER_EFFORTS))
     start.add_argument('--coordinator-model')
     start.add_argument('--coordinator-effort', choices=sorted(PROVIDER_EFFORTS['codex']))
     start.add_argument('--researcher-model')

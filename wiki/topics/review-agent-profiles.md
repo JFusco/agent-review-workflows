@@ -12,8 +12,8 @@ Fable 5.2 High is a per-run reviewer choice for difficult work. The
 [model refresh journal](../journal/2026-11-19-review-model-profiles.md) records the
 rationale and verification boundary.
 
-New runs freeze provider routing in `agent_providers`. The reviewer uses Claude;
-research and coordination use Codex. Implementation defaults to a Codex writer
+New runs freeze provider routing in `agent_providers`. The independent reviewer defaults to Claude and can use Codex from its first call.
+Research and coordination use Codex. See the [reviewer routing journal](../journal/2026-12-02-primary-reviewer-routing.md). Implementation defaults to a Codex writer
 and supports explicitly selecting a Claude writer. The
 [Opus writer journal](../journal/2026-11-08-opus-implementer.md) records the
 previous default and the Claude writer permission scope. The

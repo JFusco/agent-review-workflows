@@ -1154,6 +1154,73 @@ class ReviewTests(unittest.TestCase):
                     if session:
                         self.assertEqual(argv[-2:], [session, '-'])
 
+    def test_reviewer_selection_and_profile_precedence(self):
+        cases = [
+            ({}, ['--reviewer-provider', 'codex'], 'codex', 'gpt-6.2-astra', 'high'),
+            ({'effort': 'ultra'}, ['--reviewer-provider', 'codex'], 'codex', 'gpt-6.2-astra', 'ultra'),
+            ({'provider': 'codex'}, [], 'codex', 'gpt-6.2-astra', 'high'),
+            ({'provider': 'codex', 'model': 'alias', 'effort': 'minimal'},
+             ['--reviewer-model', 'gpt-override', '--reviewer-effort', 'ultra'], 'codex', 'gpt-override', 'ultra'),
+            ({'model': 'alias'}, [], 'claude', 'alias', 'high'),
+            ({'provider': 'claude', 'model': 'alias'}, ['--reviewer-provider', 'codex'], 'codex', 'alias', 'high'),
+        ]
+        parser = r.build_parser()
+        for mode in ('diff', 'implementation'):
+            for configured, flags, provider, model, effort in cases:
+                with self.subTest(mode=mode, configured=configured, flags=flags):
+                    args = parser.parse_args([
+                        'start', mode, '--project', self.args.project, '--requirements', self.args.requirements,
+                        '--base', self.args.base, '--scope', 'calculator.py', '--scope', 'test_calculator.py',
+                        '--check', self.args.check[0], '--runs-dir', self.args.runs_dir, *flags,
+                    ])
+                    r.RUNTIME_CONFIG.write_text(r.dumps({'skills': {r.MODE_TO_SKILL[mode]: {
+                        'reviewer': configured}}}))
+                    run, state = r.initialize(args)
+                    for stage in (('review', 'recheck') if mode == 'implementation' else ('review',)):
+                        state['stage'] = stage
+                        self.assertEqual(r.agent_candidate(state, 'opus'),
+                                         {'provider': provider, 'model': model, 'effort': effort})
+                        if provider == 'codex':
+                            self.assertIn('sandbox_mode="read-only"', r.cli_argv(state, run))
+
+    def test_reviewer_conflicts_and_reachable_claude_reject_before_artifacts(self):
+        args = copy.deepcopy(self.args)
+        args.runs_dir = str(self.root / 'invalid-runs')
+        args.reviewer_provider = 'codex'
+        for reviewer, flags, error in [
+            ({'model': 'claude-custom'}, {}, 'requires provider'),
+            ({'provider': 'invalid'}, {}, 'provider'),
+            ({'fallbacks': [{'provider': 'claude', 'model': 'gpt-custom', 'effort': 'high'}]}, {}, 'requires provider'),
+            ({}, {'reviewer_provider': 'claude', 'reviewer_effort': 'ultra'}, 'effort'),
+            ({}, {'implementer_model': 'claude-writer'}, 'Cannot locate executable'),
+            ({'fallbacks': [{'provider': 'claude', 'model': 'alias', 'effort': 'high'}]}, {}, 'Cannot locate executable'),
+        ]:
+            with self.subTest(reviewer=reviewer, flags=flags):
+                current = copy.deepcopy(args)
+                for field, value in flags.items():
+                    setattr(current, field, value)
+                r.RUNTIME_CONFIG.write_text(r.dumps({'skills': {'review-implementation': {'reviewer': reviewer}}}))
+                with patch.dict(os.environ, {'AGENT_REVIEW_CLAUDE_BIN': '/missing/claude'}), \
+                        self.assertRaisesRegex(r.ReviewError, error):
+                    r.initialize(current)
+                self.assertFalse(Path(current.runs_dir).exists())
+
+    def test_historical_mismatched_reviewer_keeps_frozen_route(self):
+        self.state['agent_profile']['reviewer']['model'] = 'gpt-historical'
+        self.state['agent_fallbacks']['reviewer'] = [{'provider': 'claude', 'model': 'gpt-old', 'effort': 'high'}]
+        for has_snapshot in (True, False):
+            if not has_snapshot:
+                del self.state['agent_providers']
+            r.save(self.run, self.state)
+            r.RUNTIME_CONFIG.write_text(r.dumps({'skills': {'review-implementation': {'reviewer': {'provider': 'codex'}}}}))
+            with patch.object(sys, 'argv', ['review_cli.py', 'status', str(self.run)]), \
+                    patch('sys.stdout', new_callable=io.StringIO) as output:
+                r.main()
+            status = json.loads(output.getvalue())
+            self.assertEqual(status['agent_providers']['reviewer'], 'claude')
+            self.assertEqual(status['agent_profile']['reviewer']['model'], 'gpt-historical')
+            self.assertIn('gpt-historical', r.cli_argv(self.state, self.run))
+
     def test_fable_override_is_frozen_for_independent_claude_stages(self):
         args = copy.deepcopy(self.args)
         args.reviewer_model = 'claude-fable-5-2'
@@ -1733,6 +1800,52 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(stopped.exception.code, 2)
         execute.assert_not_called()
         self.assertEqual((self.run/'state.json').read_bytes(), original)
+
+    def test_claude_model_alias_records_resolved_model(self):
+        call = self.root/'alias-call'
+        call.mkdir()
+        session = '11111111-1111-4111-8111-111111111111'
+        response = self.response([])
+        for requested, resolved in (
+            ('opus', 'claude-opus-5-5'),
+            ('best', 'claude-opus-5-5'),
+            ('opusplan', 'claude-opus-5-5'),
+            ('sonnet[1m]', 'claude-sonnet-4-6'),
+            ('haiku', 'claude-3-5-haiku-20241022'),
+            ('fable', 'claude-fable-5-2'),
+        ):
+            with self.subTest(requested=requested, resolved=resolved):
+                self.state['agent_profile']['reviewer']['model'] = requested
+                argv = r.cli_argv(self.state, call)
+                self.assertEqual(argv[argv.index('--model')+1], requested)
+                (call/'stdout.log').write_text(json.dumps({
+                    'structured_output': response, 'session_id': session, 'modelUsage': {resolved: {}},
+                }))
+                data, returned_session, agent = r.extract_response(self.state, call)
+                self.assertEqual((data, returned_session, agent['model']), (response, session, requested))
+                self.assertEqual(agent['observed'], {'model': resolved, 'effort': None, 'source': 'Claude modelUsage'})
+
+        for requested, reported in (
+            ('opus', ['claude-sonnet-5-5']),
+            ('opus', ['claude-opus-5-5', 'claude-opus-4-6']),
+            ('claude-opus-5-5', ['claude-opus-4-6']),
+        ):
+            with self.subTest(requested=requested, reported=reported):
+                self.state['agent_profile']['reviewer']['model'] = requested
+                (call/'stdout.log').write_text(json.dumps({
+                    'structured_output': response, 'session_id': session, 'modelUsage': dict.fromkeys(reported, {}),
+                }))
+                with self.assertRaisesRegex(r.ReviewError, 'Unexpected model in Claude usage'):
+                    r.extract_response(self.state, call)
+
+        # A pre-feature snapshot required the provider to report the literal requested ID.
+        del self.state['reviewer_alias_usage']
+        self.state['agent_profile']['reviewer']['model'] = 'opus'
+        (call/'stdout.log').write_text(json.dumps({
+            'structured_output': response, 'session_id': session, 'modelUsage': {'claude-opus-5-5': {}},
+        }))
+        with self.assertRaisesRegex(r.ReviewError, 'Unexpected model in Claude usage'):
+            r.extract_response(self.state, call)
 
     def test_claude_fallback_model_rejected(self):
         call=self.root/'call'; call.mkdir()

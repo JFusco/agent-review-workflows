@@ -2,6 +2,7 @@
 import copy
 import io
 import json
+from pathlib import Path
 import shutil
 import subprocess
 import sys
@@ -73,6 +74,35 @@ class MechanicsFixture:
 
 
 class MechanicsTests(MechanicsFixture, unittest.TestCase):
+    def test_codex_reviewer_dispatch_with_diff_and_claude_writer(self):
+        for mode in ('diff', 'implementation'):
+            with self.subTest(mode=mode):
+                args = copy.deepcopy(self.args)
+                args.mode = mode
+                args.reviewer_provider = 'codex'
+                if mode == 'implementation':
+                    args.implementer_model = 'claude-writer'
+                self.run, self.state = r.initialize(args)
+                self.use_passing_check()
+                stages = ['review', 'adjudicate']
+                if mode == 'implementation':
+                    stages.extend(['repair', 'recheck'])
+                execute, extract = self.fake_dispatch('accepted' if mode == 'implementation' else 'rejected')
+                auth_stages = []
+                with execute, extract, patch.object(r, 'assert_claude_auth', side_effect=lambda state: auth_stages.append(state['stage'])):
+                    for stage in stages:
+                        self.assertEqual(self.state['stage'], stage)
+                        r.advance(self.run, self.state)
+                        call = Path(self.state['last_call'])
+                        provider = 'claude' if stage == 'repair' else 'codex'
+                        self.assertEqual(r.read_json(call / 'agent.json')['provider'], provider)
+                        if stage in ('review', 'recheck'):
+                            self.assertIn('sandbox_mode="read-only"', r.read_json(call / 'invocation.json')['argv'])
+                if mode == 'implementation':
+                    r.finish_local(self.run, self.state)
+                self.assertEqual(auth_stages, ['repair'] if mode == 'implementation' else [])
+                self.assertEqual(self.state['status'], 'complete' if mode == 'implementation' else 'reported')
+
     def test_new_version_and_exact_matrix(self):
         _, state = r.initialize(copy.deepcopy(self.args))
         self.assertEqual(state['schema_version'], 3)
