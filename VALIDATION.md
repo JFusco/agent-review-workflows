@@ -1,5 +1,9 @@
 # Validation record
 
+## Primary reviewer routing (2026-12-02)
+
+Synthetic fixtures for [#122](https://github.com/JFusco/agent-review-workflows/issues/122) exercise Codex-only plan review through recheck, including capacity fallback, with Claude unavailable. Implementation and diff fixtures cover provider selection, settings precedence, failure before run creation, and saved routing. These checks use fixture responses.
+
 ## Restricted Claude bundle access (2026-11-04)
 
 Issue [#92](https://github.com/JFusco/agent-review-workflows/issues/92)

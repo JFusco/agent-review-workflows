@@ -2,12 +2,14 @@
 import copy
 from datetime import datetime, timezone
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
 import sys
 import tomllib
 import unittest
+import uuid
 from unittest.mock import patch
 
 import test_review_cli as fixtures
@@ -58,6 +60,61 @@ class PlanResearchTests(unittest.TestCase):
         self.assertEqual(r.read_json(run / 'original.json')['research_contract_version'], 1)
         with patch.object(r, 'load_runtime_config', side_effect=AssertionError('Frozen settings only')):
             self.assertEqual(r.agent_settings(state, 'researcher'), ('gpt-6.2-astra', 'high'))
+
+    def test_codex_only_plan_dispatch_and_frozen_fallback(self):
+        primary = 'gpt-6.2-sol'
+        candidate = {'provider': 'codex', 'model': 'resume', 'effort': 'ultra'}
+        for fallbacks in ([], [candidate]):
+            with self.subTest(fallbacks=fallbacks):
+                r.RUNTIME_CONFIG.write_text(r.dumps({'skills': {'review-plan': {
+                    'reviewer': {'fallbacks': fallbacks}}}}))
+                args = r.build_parser().parse_args([
+                    'start', 'plan', '--project', str(self.project), '--runs-dir', self.args.runs_dir,
+                    '--requirements', self.args.requirements, '--plan', str(self.draft),
+                    '--reviewer-model', primary, '--reviewer-effort', 'high'])
+                with patch.dict(os.environ, {'AGENT_REVIEW_CLAUDE_BIN': '/missing/claude'}):
+                    self.run, self.state = r.initialize(args)
+                r.RUNTIME_CONFIG.unlink()
+                self.state = r.read_json(self.run / 'state.json')
+                for view in (self.state, r.read_json(self.run / 'original.json'),
+                             r.packet(self.state), r.status_payload(self.run, self.state)):
+                    self.assertEqual(view['agent_providers']['reviewer'], 'codex')
+                    self.assertEqual(view['agent_profile']['reviewer'], {'model': primary, 'effort': 'high'})
+                    self.assertEqual(view['agent_fallbacks']['reviewer'], fallbacks)
+                self.assertIn(f'Reviewer (Codex): {primary} (high)', (self.run / 'handoff.md').read_text())
+                reviewer_calls = []
+
+                def execute(argv, cwd, content, call, timeout):
+                    self.assertEqual(argv[0], self.state['codex_binary'])
+                    self.assertNotEqual(argv[1:3], ['exec', 'resume'])
+                    r.write_new(call / 'invocation.json', {'argv': argv})
+                    r.write_new(call / 'prompt.txt', content)
+                    r.prepare_transport(content, call)
+                    self.assertEqual(r.dispatch_summary(self.state)['session'], 'fresh')
+                    stage = self.state['stage']
+                    if stage in ('review', 'recheck'):
+                        self.assertIn('sandbox_mode="read-only"', argv)
+                        model = argv[argv.index('--model') + 1]
+                        receipt = r.read_json(call / 'agent.json')
+                        self.assertEqual((receipt['provider'], receipt['model']), ('codex', model))
+                        reviewer_calls.append((stage, model))
+                        if fallbacks and len(reviewer_calls) == 1:
+                            raise r.ProviderCallError('Fixture capacity failure')
+                    data = self.brief() if stage == 'research' else self.response(
+                        [self.gap()] if stage == 'review' else [])
+                    r.write_new(call / 'stdout.log', json.dumps({'type': 'thread.started', 'thread_id': str(uuid.uuid4())}))
+                    r.write_new(call / 'last-message.json', data)
+
+                with patch.object(r, 'assert_claude_auth', side_effect=AssertionError('Claude auth')), \
+                        patch.object(r, 'resolve_cli', side_effect=AssertionError('Unfrozen binary')), \
+                        patch.object(r, 'execute_process', side_effect=execute):
+                    for stage in ('research', 'review', 'adjudicate', 'recheck'):
+                        self.assertEqual(self.state['stage'], stage)
+                        r.advance(self.run, self.state)
+                active = candidate['model'] if fallbacks else primary
+                expected = [('review', primary)] + ([('review', active)] if fallbacks else [])
+                self.assertEqual(reviewer_calls, [*expected, ('recheck', active)])
+                self.assertEqual(self.state['status'], 'complete')
 
     def test_precedence_and_mode_specific_configuration(self):
         r.RUNTIME_CONFIG.write_text(r.dumps({'skills': {'review-plan': {

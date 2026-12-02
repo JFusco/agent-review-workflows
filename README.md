@@ -2,10 +2,10 @@
 
 Agent Review Workflows provides six installable agent skills for evidence-backed review and evaluation:
 
-- `review-plan`: a Codex researcher investigates reuse and current evidence; a Claude reviewer critiques and rechecks; a Codex coordinator adjudicates and refines; the helper completes the plan review.
-- `review-implementation`: a Claude reviewer finds and rechecks defects; a Codex coordinator locks accepted repairs; the helper finalizes new successful runs locally; a separate Codex implementer makes the scoped repair by default.
+- `review-plan`: a Codex researcher investigates reuse and current evidence; a configured reviewer critiques and rechecks; a Codex coordinator adjudicates and refines; the helper completes the plan review.
+- `review-implementation`: a configured reviewer finds and rechecks defects; a Codex coordinator locks accepted repairs; the helper finalizes new successful runs locally; a separate Codex implementer makes the scoped repair by default.
 - `review-handoff`: dispatches one authorized stage of an existing review run through the helper, then reports its status.
-- `review-diff`: a Claude reviewer and Codex coordinator report findings for a scoped local Git change without repair.
+- `review-diff`: a configured reviewer and Codex coordinator report findings for a scoped local Git change without repair.
 - `review-delivery`: assesses an explicit GitHub PR against a terminal review run, its issue, and required checks without changing them.
 - `review-suite-eval`: compares the evidence and observable cost of two existing review runs without changing them.
 
@@ -23,7 +23,7 @@ Implementation reviews follow this sequence:
 
 1. The helper snapshots an explicitly scoped target and records its fingerprint.
 2. For implementations, it runs the configured checks and gives the reviewer the frozen-base diff, scoped sources, verbatim requirements, and exact check receipts.
-3. The configured Claude reviewer independently reports located, severity-ranked findings. The coordinator decides them, may add an evidenced in-scope gap, and locks the accepted repairs, authorized files, checks, fingerprint, and revision in its adjudication entry.
+3. The configured reviewer independently reports located, severity-ranked findings. The coordinator decides them, may add an evidenced in-scope gap, and locks the accepted repairs, authorized files, checks, fingerprint, and revision in its adjudication entry.
 4. The implementer alone makes one scoped repair. The reviewer rechecks it once; an incomplete recheck ends unresolved, while a passing recheck proceeds to deterministic local finalization.
 5. The workflow writes a readable handoff with the decisions, repair lock, and scoped Git diff, plus immutable revision artifacts outside the reviewed project.
 
@@ -85,6 +85,8 @@ Add any desired partial overrides to the ignored `runtime.local.json` beside thi
 }
 ```
 
+Select a Codex primary reviewer with `--reviewer-provider codex --reviewer-model gpt-6.2-astra`. A provider-only selection defaults to Astra 6.2 High when the profile omits model and effort. The default reviewer is Claude Opus 5.5 High.
+
 `start` also accepts `--reviewer-model`, `--reviewer-effort`, `--coordinator-model`, `--coordinator-effort`, plan-only `--researcher-model` / `--researcher-effort`, and implementation-only `--implementer-model` / `--implementer-effort`. Explicit flags override the installation profile, which overrides built-in defaults. The complete result is recorded in the run and used unchanged on resume. Configuration errors fail before run artifacts are created; new runs use a 30-minute per-call timeout, one recorded corrective re-prompt for read-only contract rejections, and bounded, recorded read-only model fallbacks for explicit capacity failures. See [fallback configuration and recovery](references/cli.md#recorded-model-fallback). Existing runs retain their saved candidates and gain contract correction; `retry --timeout` changes a blocked run's per-call timeout.
 
 New plan runs use state schema 3, plan protocol 2, and research contract 1. Researcher fallback is disabled; the Codex CLI must support named permission profiles. Existing current-protocol runs retain their frozen profiles, including Sol 6. New implementation runs use state version 3 with local finalization; supported version-2 implementation runs keep coordinator finalization. Obsolete runs without current protocol markers stop before dispatch; preserve their artifacts and start a new run. Updating the helper does not migrate run artifacts. Future read-only CLI attempts start fresh from the complete current packet; historical and in-flight calls remain unchanged. For an explicit Fable 5.2 review, see the [per-run reviewer override](references/cli.md#agent-profiles).
@@ -97,7 +99,7 @@ history, but an individual scope can still exceed model context. See
 
 ## Install
 
-Requires macOS or Linux, Python 3.11+, Git for implementation and diff reviews, authenticated `claude` and `codex` CLIs, and access to the configured models. From this directory:
+Requires macOS or Linux, Python 3.11+, Git for implementation and diff reviews, authenticated CLIs for the frozen primary and fallback providers, and access to the configured models. From this directory:
 
 ```sh
 python3 -m venv .venv
