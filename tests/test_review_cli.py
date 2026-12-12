@@ -1109,7 +1109,7 @@ class ReviewTests(unittest.TestCase):
     def test_default_profile_is_frozen_into_new_runs(self):
         expected = {
             'reviewer': {'model': 'claude-opus-5-5', 'effort': 'high'},
-            'coordinator': {'model': 'gpt-6.2-astra', 'effort': 'max'},
+            'coordinator': {'model': 'gpt-6.3-astra', 'effort': 'max'},
             'implementer': {'model': 'gpt-6.2-sol', 'effort': 'xhigh'},
         }
         self.assertEqual(self.state['schema_version'], 2)
@@ -1126,8 +1126,8 @@ class ReviewTests(unittest.TestCase):
         run, state = r.initialize(args)
         expected = {
             'reviewer': {'model': 'claude-opus-5-5', 'effort': 'high'},
-            'coordinator': {'model': 'gpt-6.2-astra', 'effort': 'max'},
-            'researcher': {'model': 'gpt-6.2-astra', 'effort': 'high'},
+            'coordinator': {'model': 'gpt-6.3-astra', 'effort': 'max'},
+            'researcher': {'model': 'gpt-6.3-astra', 'effort': 'high'},
         }
         self.assertEqual(state['agent_profile'], expected)
         self.assertEqual(r.read_json(run/'original.json')['agent_profile'], expected)
@@ -1156,9 +1156,9 @@ class ReviewTests(unittest.TestCase):
 
     def test_reviewer_selection_and_profile_precedence(self):
         cases = [
-            ({}, ['--reviewer-provider', 'codex'], 'codex', 'gpt-6.2-astra', 'high'),
-            ({'effort': 'ultra'}, ['--reviewer-provider', 'codex'], 'codex', 'gpt-6.2-astra', 'ultra'),
-            ({'provider': 'codex'}, [], 'codex', 'gpt-6.2-astra', 'high'),
+            ({}, ['--reviewer-provider', 'codex'], 'codex', 'gpt-6.3-astra', 'high'),
+            ({'effort': 'ultra'}, ['--reviewer-provider', 'codex'], 'codex', 'gpt-6.3-astra', 'ultra'),
+            ({'provider': 'codex'}, [], 'codex', 'gpt-6.3-astra', 'high'),
             ({'provider': 'codex', 'model': 'alias', 'effort': 'minimal'},
              ['--reviewer-model', 'gpt-override', '--reviewer-effort', 'ultra'], 'codex', 'gpt-override', 'ultra'),
             ({'model': 'alias'}, [], 'claude', 'alias', 'high'),
@@ -1414,7 +1414,7 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(plan_state['agent_profile'], {
             'reviewer': {'model': 'claude-plan-reviewer', 'effort': 'medium'},
             'coordinator': {'model': 'gpt-run-override', 'effort': 'max'},
-            'researcher': {'model': 'gpt-6.2-astra', 'effort': 'high'},
+            'researcher': {'model': 'gpt-6.3-astra', 'effort': 'high'},
         })
         self.assertEqual(implementation_state['agent_profile']['reviewer']['model'],
                          'claude-implementation-reviewer')

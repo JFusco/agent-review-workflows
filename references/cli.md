@@ -14,17 +14,17 @@ The ignored installation-local `runtime.local.json` may contain partial profiles
 {
   "skills": {
     "review-plan": {
-      "researcher": { "model": "gpt-6.2-astra", "effort": "high" },
+      "researcher": { "model": "gpt-6.3-astra", "effort": "high" },
       "reviewer": { "model": "claude-opus-5-5", "effort": "high" },
-      "coordinator": { "model": "gpt-6.2-astra", "effort": "max" }
+      "coordinator": { "model": "gpt-6.3-astra", "effort": "max" }
     },
     "review-diff": {
       "reviewer": { "model": "claude-opus-5-5", "effort": "high" },
-      "coordinator": { "model": "gpt-6.2-astra", "effort": "max" }
+      "coordinator": { "model": "gpt-6.3-astra", "effort": "max" }
     },
     "review-implementation": {
       "reviewer": { "model": "claude-opus-5-5", "effort": "high" },
-      "coordinator": { "model": "gpt-6.2-astra", "effort": "max" },
+      "coordinator": { "model": "gpt-6.3-astra", "effort": "max" },
       "implementer": { "model": "gpt-6.2-sol", "effort": "xhigh" }
     }
   }
@@ -33,9 +33,11 @@ The ignored installation-local `runtime.local.json` may contain partial profiles
 
 Those values are also the built-in defaults. Claude effort accepts `low`, `medium`, `high`, `xhigh`, or `max`. Codex effort accepts `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, or `ultra`; the selected model may support only a subset. Model identifiers must be nonblank and contain no whitespace. The provider CLI remains authoritative for model availability and model/effort compatibility; unclassified rejection stops the workflow. See [Recorded model fallback](#recorded-model-fallback) for eligible capacity failures.
 
+If you copied an earlier profile, update any Astra 6.2 model pins in `runtime.local.json` to `gpt-6.3-astra` before starting a new review. Reinstalling the skill links preserves local profiles.
+
 At `start`, explicit `--reviewer-provider` / `--reviewer-model` / `--reviewer-effort`, `--coordinator-model` / `--coordinator-effort`, plan-only `--researcher-model` / `--researcher-effort`, and implementation-only `--implementer-model` / `--implementer-effort` override the selected skill profile. Resolution is per field: start flag, then installation profile, then built-in default. The helper validates the entire local configuration before creating a run and stores the complete resolved profile in its state, original snapshot, status, packet, and handoff. Later edits or deletion of `runtime.local.json` never change that run or its resumed sessions. The separate `agent_fallbacks` snapshot freezes the fallback policy alongside the primary profile.
 
-For a Codex reviewer, override the example profile with `--reviewer-provider codex --reviewer-model gpt-6.2-astra`. When model and effort are unspecified, Codex defaults to Astra 6.2 High. To select Sol, specify `--reviewer-model gpt-6.2-sol --reviewer-effort high`. With no explicit provider, `gpt-` selects Codex and `claude-` selects Claude. Other model aliases use the explicit provider or default to Claude. A recognized family must agree with the selected provider for new reviewers and reviewer fallbacks. Select only Codex candidates (or set `fallbacks: []`) for a Codex-only reviewer. Startup resolves Claude only if a primary or fallback role can use it. Existing runs keep their original routing, including aliases and legacy mismatches. New Claude reviewers accept a single reported model ID in the requested family for documented family aliases such as `opus`. Receipts distinguish the requested alias from the reported ID. Versioned model IDs and older runs keep their exact-match checks.
+For a Codex reviewer, override the example profile with `--reviewer-provider codex --reviewer-model gpt-6.3-astra`. When model and effort are unspecified, Codex defaults to Astra 6.3 High. To select Sol, specify `--reviewer-model gpt-6.2-sol --reviewer-effort high`. With no explicit provider, `gpt-` selects Codex and `claude-` selects Claude. Other model aliases use the explicit provider or default to Claude. A recognized family must agree with the selected provider for new reviewers and reviewer fallbacks. Select only Codex candidates (or set `fallbacks: []`) for a Codex-only reviewer. Startup resolves Claude only if a primary or fallback role can use it. Existing runs keep their original routing, including aliases and legacy mismatches. New Claude reviewers accept a single reported model ID in the requested family for documented family aliases such as `opus`. Receipts distinguish the requested alias from the reported ID. Versioned model IDs and older runs keep their exact-match checks.
 
 For a difficult review, pass `--reviewer-model claude-fable-5-2 --reviewer-effort high` at `start`. The override applies to the reviewer role, including recheck when the workflow calls for one. Fable 5.2 requires [Claude Code 2.1.321 or later and account access](https://support.claude.com/en/articles/15424964-claude-fable-models-on-your-plan).
 

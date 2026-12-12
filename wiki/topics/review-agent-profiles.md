@@ -5,12 +5,13 @@ defines the configurable model and effort contract. Plan, implementation, and
 diff reviews share the profile resolution rules in the
 [CLI procedure](../../references/cli.md#agent-profiles).
 
-[Issue #102](https://github.com/JFusco/agent-review-workflows/issues/102) selects
-Astra 6.2 High for plan research, Astra 6.2 Max for coordination, and Sol 6.2
-XHigh for scoped repair. Opus 5.5 High remains the routine independent reviewer.
-Fable 5.2 High is a per-run reviewer choice for difficult work. The
-[model refresh journal](../journal/2026-11-19-review-model-profiles.md) records the
-rationale and verification boundary.
+[Issue #127](https://github.com/JFusco/agent-review-workflows/issues/127) selects
+Astra 6.3 Max for coordination and Astra 6.3 High for plan research and for a
+Codex reviewer with no model or effort specified. See the
+[Astra 6.3 journal](../journal/2026-12-12-astra-63.md) for installation checks.
+The [previous model refresh](../journal/2026-11-19-review-model-profiles.md)
+established the continuing defaults of Opus 5.5 High for independent review
+and Sol 6.2 XHigh for scoped repair. Fable 5.2 High remains a per-run reviewer choice.
 
 New runs freeze provider routing in `agent_providers`. The independent reviewer defaults to Claude and can use Codex from its first call.
 Research and coordination use Codex. See the [reviewer routing journal](../journal/2026-12-02-primary-reviewer-routing.md). Implementation defaults to a Codex writer

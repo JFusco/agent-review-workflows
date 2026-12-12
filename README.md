@@ -9,7 +9,7 @@ Agent Review Workflows provides six installable agent skills for evidence-backed
 - `review-delivery`: assesses an explicit GitHub PR against a terminal review run, its issue, and required checks without changing them.
 - `review-suite-eval`: compares the evidence and observable cost of two existing review runs without changing them.
 
-The built-in profile for new runs uses Opus 5.5 High for independent review and recheck, Astra 6.2 High for plan research, Astra 6.2 Max for coordination, and Sol 6.2 XHigh for implementation repair. Installation-local profiles and explicit per-run overrides can select other model and effort combinations with frozen provider routing and the same single-writer boundary.
+The built-in profile for new runs uses Opus 5.5 High for independent review and recheck, Astra 6.3 High for plan research, Astra 6.3 Max for coordination, and Sol 6.2 XHigh for implementation repair. Installation-local profiles and explicit per-run overrides can select other model and effort combinations with frozen provider routing and the same single-writer boundary.
 
 Invoke a skill in Codex by name. Finishing ordinary work does not launch a cycle. Plan review always stops before application implementation.
 
@@ -68,24 +68,24 @@ Add any desired partial overrides to the ignored `runtime.local.json` beside thi
 {
   "skills": {
     "review-plan": {
-      "researcher": { "model": "gpt-6.2-astra", "effort": "high" },
+      "researcher": { "model": "gpt-6.3-astra", "effort": "high" },
       "reviewer": { "model": "claude-opus-5-5", "effort": "high" },
-      "coordinator": { "model": "gpt-6.2-astra", "effort": "max" }
+      "coordinator": { "model": "gpt-6.3-astra", "effort": "max" }
     },
     "review-diff": {
       "reviewer": { "model": "claude-opus-5-5", "effort": "high" },
-      "coordinator": { "model": "gpt-6.2-astra", "effort": "max" }
+      "coordinator": { "model": "gpt-6.3-astra", "effort": "max" }
     },
     "review-implementation": {
       "reviewer": { "model": "claude-opus-5-5", "effort": "high" },
-      "coordinator": { "model": "gpt-6.2-astra", "effort": "max" },
+      "coordinator": { "model": "gpt-6.3-astra", "effort": "max" },
       "implementer": { "model": "gpt-6.2-sol", "effort": "xhigh" }
     }
   }
 }
 ```
 
-Select a Codex primary reviewer with `--reviewer-provider codex --reviewer-model gpt-6.2-astra`. A provider-only selection defaults to Astra 6.2 High when the profile omits model and effort. The default reviewer is Claude Opus 5.5 High.
+Select a Codex primary reviewer with `--reviewer-provider codex --reviewer-model gpt-6.3-astra`. A provider-only selection defaults to Astra 6.3 High when the profile omits model and effort. The default reviewer is Claude Opus 5.5 High.
 
 `start` also accepts `--reviewer-model`, `--reviewer-effort`, `--coordinator-model`, `--coordinator-effort`, plan-only `--researcher-model` / `--researcher-effort`, and implementation-only `--implementer-model` / `--implementer-effort`. Explicit flags override the installation profile, which overrides built-in defaults. The complete result is recorded in the run and used unchanged on resume. Configuration errors fail before run artifacts are created; new runs use a 30-minute per-call timeout, one recorded corrective re-prompt for read-only contract rejections, and bounded, recorded read-only model fallbacks for explicit capacity failures. See [fallback configuration and recovery](references/cli.md#recorded-model-fallback). Existing runs retain their saved candidates and gain contract correction; `retry --timeout` changes a blocked run's per-call timeout.
 

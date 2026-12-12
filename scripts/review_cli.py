@@ -65,16 +65,16 @@ CLAUDE_ALIAS_FAMILIES = {
 DEFAULT_PROFILES = {
     'review-plan': {
         'reviewer': {'model': 'claude-opus-5-5', 'effort': 'high'},
-        'coordinator': {'model': 'gpt-6.2-astra', 'effort': 'max'},
+        'coordinator': {'model': 'gpt-6.3-astra', 'effort': 'max'},
     },
     'review-implementation': {
         'reviewer': {'model': 'claude-opus-5-5', 'effort': 'high'},
-        'coordinator': {'model': 'gpt-6.2-astra', 'effort': 'max'},
+        'coordinator': {'model': 'gpt-6.3-astra', 'effort': 'max'},
         'implementer': {'model': 'gpt-6.2-sol', 'effort': 'xhigh'},
     },
 }
 DEFAULT_PROFILES['review-diff'] = copy.deepcopy(DEFAULT_PROFILES['review-plan'])
-DEFAULT_PROFILES['review-plan']['researcher'] = {'model': 'gpt-6.2-astra', 'effort': 'high'}
+DEFAULT_PROFILES['review-plan']['researcher'] = {'model': 'gpt-6.3-astra', 'effort': 'high'}
 SCHEMA = json.loads((ROOT / 'schemas/response.json').read_text())
 RESEARCH_SCHEMA = json.loads((ROOT / 'schemas/research.json').read_text())
 VALIDATOR = Draft202012Validator(SCHEMA)
@@ -284,7 +284,7 @@ def resolve_agent_profile(args, config):
         if role_name == 'reviewer':
             providers[role_name] = reviewer_provider(settings)
             if providers[role_name] == 'codex':
-                defaults['model'] = 'gpt-6.2-astra'
+                defaults['model'] = 'gpt-6.3-astra'
         for field in ('model', 'effort'):
             if field in settings:
                 defaults[field] = settings[field]
