@@ -36,7 +36,7 @@ PROFILE_ROLE_TO_AGENT = {'reviewer': 'opus', 'coordinator': 'astra', 'implemente
 AGENT_TO_PROFILE_ROLE = {agent: profile for profile, agent in PROFILE_ROLE_TO_AGENT.items()}
 ROLE_PROVIDERS = {'reviewer': 'claude', 'coordinator': 'codex', 'implementer': 'codex', 'researcher': 'codex'}
 DEFAULT_FALLBACKS = {
-    'reviewer': [{'provider': 'codex', 'model': 'gpt-6-astra', 'effort': 'max'}],
+    'reviewer': [{'provider': 'codex', 'model': 'gpt-6.2-astra', 'effort': 'high'}],
     'coordinator': [{'provider': 'codex', 'model': 'gpt-6.1-sol', 'effort': 'xhigh'}],
     'implementer': [],
     'researcher': [],

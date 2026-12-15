@@ -33,8 +33,9 @@ historical Codex writer routing.
 
 Saved runs missing current protocol markers stop before dispatch. Existing current
 runs retain their saved primary profile and timeout, and have no fallback when
-no candidate snapshot exists. New runs freeze default reviewer Claude → Codex
-and coordinator Astra → Sol candidates. Selections and failed attempts remain
+no candidate snapshot exists. New runs freeze Astra 6.2 High as the default
+reviewer backup under [issue #130](https://github.com/JFusco/agent-review-workflows/issues/130)
+and Sol 6.1 XHigh as the coordinator backup. Selections and failed attempts remain
 visible through recovery; sessions are never resumed across model switches.
 
 ## External coordinator boundary
