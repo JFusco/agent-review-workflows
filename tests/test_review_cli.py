@@ -211,6 +211,9 @@ class ReviewTests(unittest.TestCase):
             self.assertEqual(len(self.state['fallback_history']), 1)
 
     def test_host_reviewer_stops_before_codex_fallback_dispatch(self):
+        self.assertEqual(r.read_json(self.run/'original.json')['agent_fallbacks']['reviewer'], [
+            {'provider': 'codex', 'model': 'gpt-6.2-astra', 'effort': 'high'},
+        ])
         self.use_passing_check()
         with patch.object(r, 'assert_claude_auth'), \
                 patch.object(r, 'execute_process', side_effect=r.ProviderCallError('fixture limit')) as execute:
@@ -220,6 +223,8 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(self.state['status'], 'ready')
         self.assertEqual(r.agent_provider(self.state), 'codex')
         argv = r.cli_argv(self.state, self.run)
+        self.assertEqual(argv[argv.index('--model') + 1], 'gpt-6.2-astra')
+        self.assertIn('model_reasoning_effort="high"', argv)
         self.assertIn('sandbox_mode="read-only"', argv)
         self.assertNotIn('resume', argv)
 
