@@ -16,3 +16,9 @@ The deterministic reviewer fallback fixture checks the saved candidate and the
 read-only Codex invocation prepared after an eligible Claude failure. The Codex
 catalog lists High for Astra 6.2. This change uses configuration and launch
 fixtures for verification.
+
+## December 15 correction
+
+[Issue #132](https://github.com/JFusco/agent-review-workflows/issues/132)
+supersedes this model choice with Astra 6.3 High for new reviewer fallbacks.
+New runs record `gpt-6.3-astra` and `high` in their fallback snapshot.

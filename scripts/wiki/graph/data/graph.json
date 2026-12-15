@@ -955,9 +955,15 @@
           "kind": "issue",
           "number": 130,
           "url": "https://github.com/jfusco/agent-review-workflows/issues/130"
+        },
+        {
+          "repository": "jfusco/agent-review-workflows",
+          "kind": "issue",
+          "number": 132,
+          "url": "https://github.com/jfusco/agent-review-workflows/issues/132"
         }
       ],
-      "bytes": 867,
+      "bytes": 1117,
       "degree": 1,
       "x": -0.989821,
       "y": -0.142315,
@@ -1864,8 +1870,8 @@
         {
           "repository": "jfusco/agent-review-workflows",
           "kind": "issue",
-          "number": 130,
-          "url": "https://github.com/jfusco/agent-review-workflows/issues/130"
+          "number": 132,
+          "url": "https://github.com/jfusco/agent-review-workflows/issues/132"
         }
       ],
       "bytes": 6362,
