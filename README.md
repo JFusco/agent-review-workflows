@@ -9,7 +9,7 @@ Agent Review Workflows provides six installable agent skills for evidence-backed
 - `review-delivery`: assesses an explicit GitHub PR against a terminal review run, its issue, and required checks without changing them.
 - `review-suite-eval`: compares the evidence and observable cost of two existing review runs without changing them.
 
-The built-in profile for new runs uses Opus 5.5 High for independent review and recheck, with Astra 6.2 High as the [reviewer fallback](references/cli.md#recorded-model-fallback). Astra 6.3 High handles plan research, Astra 6.3 Max handles coordination, and Sol 6.2 XHigh handles implementation repair. Installation-local profiles and explicit per-run overrides can select other model and effort combinations with frozen provider routing and the same single-writer boundary.
+The built-in profile for new runs uses Opus 5.5 High for independent review and recheck, with Astra 6.3 High as the [reviewer fallback](references/cli.md#recorded-model-fallback). Astra 6.3 High handles plan research, Astra 6.3 Max handles coordination, and Sol 6.2 XHigh handles implementation repair. Installation-local profiles and explicit per-run overrides can select other model and effort combinations with frozen provider routing and the same single-writer boundary.
 
 Invoke a skill in Codex by name. Finishing ordinary work does not launch a cycle. Plan review always stops before application implementation.
 
