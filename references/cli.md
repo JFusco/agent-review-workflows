@@ -15,15 +15,15 @@ The ignored installation-local `runtime.local.json` may contain partial profiles
   "skills": {
     "review-plan": {
       "researcher": { "model": "gpt-6.3-astra", "effort": "high" },
-      "reviewer": { "model": "claude-opus-5-5", "effort": "high" },
+      "reviewer": { "model": "claude-opus-5-6", "effort": "high" },
       "coordinator": { "model": "gpt-6.3-astra", "effort": "max" }
     },
     "review-diff": {
-      "reviewer": { "model": "claude-opus-5-5", "effort": "high" },
+      "reviewer": { "model": "claude-opus-5-6", "effort": "high" },
       "coordinator": { "model": "gpt-6.3-astra", "effort": "max" }
     },
     "review-implementation": {
-      "reviewer": { "model": "claude-opus-5-5", "effort": "high" },
+      "reviewer": { "model": "claude-opus-5-6", "effort": "high" },
       "coordinator": { "model": "gpt-6.3-astra", "effort": "max" },
       "implementer": { "model": "gpt-6.2-sol", "effort": "xhigh" }
     }
@@ -33,7 +33,7 @@ The ignored installation-local `runtime.local.json` may contain partial profiles
 
 Those values are also the built-in defaults. Claude effort accepts `low`, `medium`, `high`, `xhigh`, or `max`. Codex effort accepts `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, or `ultra`; the selected model may support only a subset. Model identifiers must be nonblank and contain no whitespace. The provider CLI remains authoritative for model availability and model/effort compatibility; unclassified rejection stops the workflow. See [Recorded model fallback](#recorded-model-fallback) for eligible capacity failures.
 
-If you copied an earlier profile and want the Astra 6.3 primary defaults, update the primary `model` pins in `runtime.local.json` before starting a new review. Remove a custom reviewer `fallbacks` list to inherit the built-in Astra 6.3 High backup. Reinstalling the skill links preserves local profiles.
+To use Opus 5.6 High with an older installation profile, remove the previous Claude reviewer model and effort overrides in `runtime.local.json` or update them to the values above before starting a new review. Remove a custom reviewer `fallbacks` list to inherit the built-in Astra 6.3 High backup. Reinstalling the skill links preserves local profiles.
 
 At `start`, explicit `--reviewer-provider` / `--reviewer-model` / `--reviewer-effort`, `--coordinator-model` / `--coordinator-effort`, plan-only `--researcher-model` / `--researcher-effort`, and implementation-only `--implementer-model` / `--implementer-effort` override the selected skill profile. Resolution is per field: start flag, then installation profile, then built-in default. The helper validates the entire local configuration before creating a run and stores the complete resolved profile in its state, original snapshot, status, packet, and handoff. Later edits or deletion of `runtime.local.json` never change that run or its resumed sessions. The separate `agent_fallbacks` snapshot freezes the fallback policy alongside the primary profile.
 

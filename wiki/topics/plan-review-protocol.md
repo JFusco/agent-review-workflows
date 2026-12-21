@@ -29,7 +29,8 @@ complete refined plan. The full contract is maintained in the
 Runs use `plan_protocol_version: 2`. Older runs remain as historical artifacts
 but cannot resume; start a fresh review from the current plan and requirements.
 Implementation review retains its own versioning and authority chain.
-Opus 5.5 High and Astra Max remain the defaults, with per-run profiles frozen.
+See [review agent profiles](review-agent-profiles.md) for the current defaults.
+Each run keeps the profile frozen at startup.
 At most two refinement attempts are permitted, and incomplete second rechecks
 remain unresolved. Completion views derive from accepted snapshots rather than
 mutable draft files.

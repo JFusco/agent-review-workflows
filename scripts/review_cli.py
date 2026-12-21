@@ -64,11 +64,11 @@ CLAUDE_ALIAS_FAMILIES = {
 }
 DEFAULT_PROFILES = {
     'review-plan': {
-        'reviewer': {'model': 'claude-opus-5-5', 'effort': 'high'},
+        'reviewer': {'model': 'claude-opus-5-6', 'effort': 'high'},
         'coordinator': {'model': 'gpt-6.3-astra', 'effort': 'max'},
     },
     'review-implementation': {
-        'reviewer': {'model': 'claude-opus-5-5', 'effort': 'high'},
+        'reviewer': {'model': 'claude-opus-5-6', 'effort': 'high'},
         'coordinator': {'model': 'gpt-6.3-astra', 'effort': 'max'},
         'implementer': {'model': 'gpt-6.2-sol', 'effort': 'xhigh'},
     },
