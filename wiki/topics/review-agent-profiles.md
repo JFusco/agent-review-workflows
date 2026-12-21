@@ -9,9 +9,10 @@ diff reviews share the profile resolution rules in the
 Astra 6.3 Max for coordination and Astra 6.3 High for plan research and for a
 Codex reviewer with no model or effort specified. See the
 [Astra 6.3 journal](../journal/2026-12-12-astra-63.md) for installation checks.
-The [previous model refresh](../journal/2026-11-19-review-model-profiles.md)
-established the continuing defaults of Opus 5.5 High for independent review
-and Sol 6.2 XHigh for scoped repair. Fable 5.2 High remains a per-run reviewer choice.
+The [Opus 5.6 update](../journal/2026-12-21-opus-56-reviewer.md) sets Opus 5.6
+High as the default independent reviewer. Sol 6.2 XHigh remains the default
+writer from the [previous model refresh](../journal/2026-11-19-review-model-profiles.md).
+Fable 5.2 High remains a per-run reviewer choice.
 
 New runs freeze provider routing in `agent_providers`. The independent reviewer defaults to Claude and can use Codex from its first call.
 Research and coordination use Codex. See the [reviewer routing journal](../journal/2026-12-02-primary-reviewer-routing.md). Implementation defaults to a Codex writer

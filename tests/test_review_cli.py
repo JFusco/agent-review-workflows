@@ -428,8 +428,8 @@ class ReviewTests(unittest.TestCase):
         (self.project/'calculator.py').write_text((ROOT/'tests/fixtures/calculator.py').read_text())
         self.start_diff()
         self.assertEqual(set(self.state['agent_profile']), {'reviewer', 'coordinator'})
-        self.assertEqual(self.state['agent_profile']['reviewer']['model'],
-                         r.DEFAULT_PROFILES['review-diff']['reviewer']['model'])
+        self.assertEqual(self.state['agent_profile']['reviewer'],
+                         {'model': 'claude-opus-5-6', 'effort': 'high'})
         self.assertEqual(self.state['implementation_evidence_version'], 2)
         self.assertNotIn('implementation_response_version', self.state)
         self.assertIn('diff --git', r.target(self.state)['diff'])
@@ -1113,7 +1113,7 @@ class ReviewTests(unittest.TestCase):
 
     def test_default_profile_is_frozen_into_new_runs(self):
         expected = {
-            'reviewer': {'model': 'claude-opus-5-5', 'effort': 'high'},
+            'reviewer': {'model': 'claude-opus-5-6', 'effort': 'high'},
             'coordinator': {'model': 'gpt-6.3-astra', 'effort': 'max'},
             'implementer': {'model': 'gpt-6.2-sol', 'effort': 'xhigh'},
         }
@@ -1123,6 +1123,11 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(r.read_json(self.run/'state.json')['agent_profile'], expected)
         original = r.read_json(self.run/'original.json')
         self.assertEqual(original['agent_profile'], expected)
+        for stage in ('review', 'recheck'):
+            self.state['stage'] = stage
+            argv = r.cli_argv(self.state, self.run)
+            self.assertEqual(argv[argv.index('--model') + 1], 'claude-opus-5-6')
+            self.assertEqual(argv[argv.index('--effort') + 1], 'high')
 
     def test_plan_default_profile_adds_researcher(self):
         args = copy.deepcopy(self.args)
@@ -1130,7 +1135,7 @@ class ReviewTests(unittest.TestCase):
         args.plan = str(ROOT/'tests/fixtures/sound-plan.md')
         run, state = r.initialize(args)
         expected = {
-            'reviewer': {'model': 'claude-opus-5-5', 'effort': 'high'},
+            'reviewer': {'model': 'claude-opus-5-6', 'effort': 'high'},
             'coordinator': {'model': 'gpt-6.3-astra', 'effort': 'max'},
             'researcher': {'model': 'gpt-6.3-astra', 'effort': 'high'},
         }
@@ -1430,6 +1435,7 @@ class ReviewTests(unittest.TestCase):
     def test_run_profile_does_not_drift_with_runtime_config(self):
         config_path = self.root/'runtime.local.json'
         config_path.write_text(json.dumps({'skills': {'review-implementation': {
+            'reviewer': {'model': 'claude-opus-5-5', 'effort': 'high'},
             'coordinator': {'model': 'gpt-frozen', 'effort': 'high'},
         }}}))
         with patch.object(r, 'RUNTIME_CONFIG', config_path):
@@ -1442,6 +1448,10 @@ class ReviewTests(unittest.TestCase):
         self.assertIn('gpt-frozen', r.cli_argv(state, run))
         config_path.unlink()
         self.assertEqual(r.agent_settings(state, 'astra'), ('gpt-frozen', 'high'))
+        saved = r.read_json(run/'state.json')
+        saved['stage'] = 'recheck'
+        self.assertEqual(r.agent_settings(saved, 'opus'), ('claude-opus-5-5', 'high'))
+        self.assertIn('claude-opus-5-5', r.cli_argv(saved, run))
 
     def test_malformed_runtime_profiles_fail_before_run_creation(self):
         cases = [
@@ -1509,7 +1519,7 @@ class ReviewTests(unittest.TestCase):
         call.mkdir()
         def output(session):
             (call/'stdout.log').write_text(json.dumps({'structured_output': self.response([]),
-                'session_id': session, 'modelUsage': {'claude-opus-5-5': {}}}))
+                'session_id': session, 'modelUsage': {self.state['agent_profile']['reviewer']['model']: {}}}))
         for session in (None, old, 'invalid'):
             output(session)
             with self.assertRaises(r.ReviewError):
