@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 from difflib import unified_diff
 import fcntl
 import hashlib
+import io
 import json
 import math
 import os
@@ -415,15 +416,18 @@ def assert_claude_auth(state):
         raise ReviewError('Claude authentication status did not confirm a login in this execution context.')
 
 
-def project_files(project):
-    probe = command(['git', 'rev-parse', '--show-toplevel'], project)
+def project_files(project, *, inspect=None):
+    run = inspect or command
+    probe = run(['git', 'rev-parse', '--show-toplevel'], project)
     if probe.returncode == 0:
         if Path(probe.stdout.strip()).resolve() != project:
             raise ReviewError('--project must be the Git repository root.')
-        result = command(['git', 'ls-files', '-z', '--cached', '--others', '--exclude-standard'], project)
+        result = run(['git', 'ls-files', '-z', '--cached', '--others', '--exclude-standard'], project)
         if result.returncode:
             raise ReviewError('Cannot inventory Git project.')
         names = sorted(set(filter(None, result.stdout.split('\0'))))
+    elif inspect is not None:
+        raise ReviewError('Git checkout unavailable.')
     else:
         names = sorted(str(p.relative_to(project)) for p in project.rglob('*')
                        if not any(x in EXCLUDED for x in p.relative_to(project).parts) and (p.is_file() or p.is_symlink()))
@@ -433,9 +437,10 @@ def project_files(project):
     return names
 
 
-def inventory(project):
+def inventory(project, *, inspect=None):
+    run = inspect or command
     values = {}
-    for name in project_files(project):
+    for name in project_files(project, inspect=inspect):
         p = project / name
         if p.is_symlink():
             values[name] = {'symlink': os.readlink(p)}
@@ -447,8 +452,11 @@ def inventory(project):
             values[name] = {'sha256': h.hexdigest(), 'mode': p.stat().st_mode & 0o777}
         else:
             values[name] = {'missing': True}
-    head = command(['git', 'rev-parse', '--verify', 'HEAD'], project)
-    index = command(['git', 'diff', '--cached', '--binary', '--no-ext-diff'], project)
+    head = run(['git', 'rev-parse', '--verify', 'HEAD'], project)
+    index_args = ['git', 'diff', '--cached', '--binary', '--no-ext-diff']
+    if inspect is not None:
+        index_args.append('--no-textconv')
+    index = run(index_args, project)
     return {'files': values, 'git_head': head.stdout.strip() if head.returncode == 0 else None,
             'index': digest(index.stdout) if index.returncode == 0 else None}
 
@@ -528,7 +536,7 @@ def assert_fresh(state):
         raise ReviewError('Target fingerprint changed; refusing stale handoff.')
 
 
-def verify_target(run, head, pr_base):
+def verify_target(run, head, pr_base, *, load=read_json, inspect=None):
     names = ('eligible_run', 'saved_snapshot', 'head', 'clean_checkout', 'scoped_files',
              'check_context', 'ancestry', 'changed_paths', 'stable_checkout')
     result = {'run': str(run), 'saved_fingerprint': None, 'head': head, 'pr_base': pr_base,
@@ -544,7 +552,7 @@ def verify_target(run, head, pr_base):
         return result
 
     try:
-        state = read_json(run / 'state.json')
+        state = load(run / 'state.json')
     except ReviewError as exc:
         record('eligible_run', 'UNKNOWN', str(exc))
         return finish()
@@ -581,7 +589,7 @@ def verify_target(run, head, pr_base):
         snapshot_error = 'Terminal accepted artifact is unavailable.'
     else:
         try:
-            artifact = read_json(run / 'artifacts' / f'{artifact_id}.json')
+            artifact = load(run / 'artifacts' / f'{artifact_id}.json')
         except ReviewError as exc:
             snapshot_error = str(exc)
     saved = artifact.get('target') if isinstance(artifact, dict) else None
@@ -609,6 +617,8 @@ def verify_target(run, head, pr_base):
 
     def git(*argv):
         try:
+            if inspect is not None:
+                return inspect(['git', *argv], project, text=False)
             return subprocess.run(['git', *argv], cwd=project, capture_output=True, timeout=30, check=False)
         except (OSError, subprocess.TimeoutExpired) as exc:
             raise ReviewError(f'Git inspection failed: {exc}') from exc
@@ -661,7 +671,7 @@ def verify_target(run, head, pr_base):
             record('check_context', 'UNKNOWN', 'Terminal file inventory is missing.')
         else:
             try:
-                current_files = inventory(project)['files']
+                current_files = inventory(project, inspect=inspect)['files']
                 context_diff = sorted(name for name in saved_files.keys() | current_files.keys()
                                       if saved_files.get(name) != current_files.get(name))
                 record('check_context', 'BLOCKED' if context_diff else 'PASS',
@@ -1575,18 +1585,22 @@ def extract_response(state, call_dir):
     return data, session, {'provider': agent_provider(state, who), 'model': model, 'effort': effort, 'observed': observed}
 
 
-def valid_scoped_location(state, location):
+def scoped_location_path(state, location):
     for name in sorted(state['scope'], key=len, reverse=True):
         if location == name:
-            return True
+            return name
         prefix = name + ':'
         if not location.startswith(prefix):
             continue
         match = re.fullmatch(r'([1-9][0-9]*)(?:-([1-9][0-9]*))?', location[len(prefix):])
-        if not match:
-            return False
-        return match.group(2) is None or int(match.group(2)) >= int(match.group(1))
-    return False
+        if match and (match.group(2) is None or int(match.group(2)) >= int(match.group(1))):
+            return name
+        return None
+    return None
+
+
+def valid_scoped_location(state, location):
+    return scoped_location_path(state, location) is not None
 
 
 def response_error_detail(error, data):
@@ -3004,6 +3018,292 @@ def finding_condition(state, artifacts, receipts):
                      ' '.join(blockers + gaps))
 
 
+def draft_git(project):
+    """Read the caller's trusted local Git tree without inherited repository overrides."""
+    env = {'PATH': os.defpath, 'GIT_CONFIG_NOSYSTEM': '1', 'GIT_CONFIG_GLOBAL': os.devnull,
+           'GIT_NO_LAZY_FETCH': '1', 'GIT_ALLOW_PROTOCOL': '', 'GIT_NO_REPLACE_OBJECTS': '1',
+           'GIT_OPTIONAL_LOCKS': '0', 'GIT_TERMINAL_PROMPT': '0'}
+    options = ['-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=' + os.devnull]
+
+    # Read just the effective ignore path before isolating Git configuration.
+    config_env = {key: os.environ[key] for key in
+                  ('HOME', 'XDG_CONFIG_HOME', 'GIT_CONFIG_GLOBAL', 'GIT_CONFIG_SYSTEM',
+                   'GIT_CONFIG_NOSYSTEM') if key in os.environ}
+    config_env.update(PATH=os.defpath, GIT_TRACE2='0', GIT_TRACE2_EVENT='0', GIT_TRACE2_PERF='0')
+    excludes = subprocess.run(['git', 'config', '--null', '--type=path', '--get', 'core.excludesFile'],
+                              cwd=project, env=config_env, stdin=subprocess.DEVNULL,
+                              capture_output=True, timeout=30, check=False)
+    if excludes.returncode == 0 and excludes.stdout.endswith(b'\0'):
+        excludes_path = os.fsdecode(excludes.stdout[:-1])
+    elif excludes.returncode == 1:
+        config_home = os.environ.get('XDG_CONFIG_HOME') or str(Path.home() / '.config')
+        excludes_path = str(Path(config_home) / 'git' / 'ignore')
+    else:
+        raise ReviewError('Git exclusion configuration unavailable.')
+    options += ['-c', 'core.excludesFile=' + excludes_path]
+
+    def inspect(argv, cwd, *, text=True):
+        if cwd != project or argv[0] != 'git':
+            raise ReviewError('Wrong checkout.')
+        return subprocess.run(['git', *options, *argv[1:]], cwd=project, env=env, text=text,
+                              stdin=subprocess.DEVNULL, capture_output=True, timeout=30, check=False)
+
+    # A status check can otherwise execute checkout-defined clean/process filters.
+    filters = inspect(['git', 'config', '--name-only', '-z', '--get-regexp',
+                       r'^filter\..*\.(clean|process)$'], project)
+    if filters.returncode not in (0, 1):
+        raise ReviewError('Git configuration unavailable.')
+    for name in filter(None, filters.stdout.split('\0')):
+        if not re.fullmatch(r'filter\.[\w.-]+\.(clean|process)', name):
+            raise ReviewError('Unsupported filter.')
+        options += ['-c', name + '=']
+    return inspect
+
+
+def draft_inputs(run):
+    """Only named review artifacts and matching receipt files. Never read calls/ or logs."""
+    remaining = 16 * MAX_BYTES
+    seen = {}
+
+    def load(path):
+        nonlocal remaining
+        if path in seen:
+            return seen[path][1]
+        if path.resolve(strict=True) != path or not path.is_relative_to(run):
+            raise ReviewError('Invalid evidence path.')
+        info = path.stat()
+        if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or
+                info.st_size > remaining or len(seen) >= 128):
+            raise ReviewError('Invalid evidence file.')
+        with path.open('rb') as stream:
+            data = stream.read(info.st_size + 1)
+        if len(data) != info.st_size:
+            raise ReviewError('Evidence changed.')
+        remaining -= len(data)
+        record = parse_json(data)
+        seen[path] = (info, record)
+        return record
+
+    def stable():
+        for path, (before, _) in seen.items():
+            after = path.stat()
+            if (path.resolve(strict=True) != path or not os.path.samestat(before, after) or
+                    before.st_ctime_ns != after.st_ctime_ns or before.st_size != after.st_size):
+                return False
+        return True
+
+    return load, stable
+
+
+def draft_response_matches(artifact):
+    response = artifact['response']
+    findings = artifact['findings']
+    return (VALIDATOR.is_valid(response) and
+            all(response[key] == artifact[key] for key in ('run_id', 'stage', 'handoff_revision', 'summary')) and
+            response['target_fingerprint'] == artifact['target_before'] and
+            response['plan_markdown'] is None and response['findings'] == findings and
+            artifact['finding_ids'] == [f['id'] for f in findings] and
+            artifact['finding_assessments'] == finding_assessments(findings))
+
+
+def draft_stages(run, state, load, *, repaired):
+    ledger = state['ledger']
+    if (not 2 <= len(ledger) <= 64 or
+            ledger[-1]['stage'] != 'finalize' or ledger[-1]['handoff_revision'] + 1 != state['handoff_revision']):
+        raise ReviewError('No terminal review.')
+    stages = {}
+    previous = None
+    for entry in ledger:
+        artifact_id = entry['artifact_id']
+        if (not re.fullmatch(r'revision-[0-9]{3,8}', artifact_id) or
+                entry['parent_artifact_id'] != previous or
+                entry['stage'] not in STAGES['implementation'] | {'rerun-checks'}):
+            raise ReviewError('Unsupported repair lineage.')
+        previous = artifact_id
+        stage = entry['stage']
+        if stage == 'rerun-checks':
+            continue
+        path = run / 'artifacts' / (artifact_id + '.json')
+        artifact = load(path)
+        if (artifact['run_id'] != state['run_id'] or
+                any(artifact.get(key) != value for key, value in entry.items()) or
+                digest(artifact['target']) != entry['target_after'] or
+                artifact['target']['base'] != state['base'] or
+                set(artifact['target']['files']) != set(state['scope'])):
+            raise ReviewError('Inconsistent review artifact.')
+        if stage in stages and (stage not in ('adjudicate', 'recheck') or stage != next(reversed(stages))):
+            raise ReviewError('Ambiguous repair.')
+        if stage == 'adjudicate' and stage in stages and not any(
+                f['disposition'] == 'PENDING_USER' for f in stages[stage]['findings']):
+            raise ReviewError('Ambiguous adjudication.')
+        stages[stage] = artifact
+    expected = (['review', 'adjudicate', 'repair', 'recheck', 'finalize'] if repaired else
+                ['review', 'adjudicate', 'finalize'] if state['findings'] else ['review', 'finalize'])
+    if list(stages) != expected:
+        raise ReviewError('Missing or out-of-order review stage.')
+    final = stages['finalize']
+    if (final['target_before'] != state['target_fingerprint'] or
+            final['target_after'] != state['target_fingerprint'] or
+            final['findings'] != state['findings'] or final['checks'] != state['checks'] or
+            not draft_response_matches(final)):
+        raise ReviewError('Inconsistent terminal evidence.')
+    if not repaired:
+        return stages
+    before, repair, recheck = (stages[stage] for stage in ('adjudicate', 'repair', 'recheck'))
+    lock = build_repair_lock({**state, 'findings': before['findings'],
+                              'target_fingerprint': before['target_after']}, repair['handoff_revision'])
+    if (not lock or before['repair_lock'] != lock or repair['target_before'] != before['target_after'] or
+            before['handoff_revision'] + 1 != repair['handoff_revision'] or
+            recheck['target_before'] != state['target_fingerprint'] or
+            any(row['target_after'] != state['target_fingerprint'] for row in (repair, recheck)) or
+            recheck['findings'] != state['findings'] or not draft_response_matches(recheck)):
+        raise ReviewError('Stale repair.')
+    if any(recheck['agent'].get(key) != value for key, value in agent_candidate(state, 'opus').items()):
+        raise ReviewError('Inconsistent independent reviewer.')
+    return stages
+
+
+def draft_checks(run, state, load):
+    folder = run / 'checks'
+    if folder.resolve(strict=True) != folder:
+        raise ReviewError('Invalid check folder.')
+    current = state['checks']
+    retained = state.get('cited_check_receipts', {})
+    cited = {ref for f in state['findings'] if f['disposition'] == 'ACCEPTED'
+             for ref in f['verification_evidence'] if ref.startswith('CHECK-')}
+    checks = list(current)
+    for key, item in retained.items():
+        embedded_id = item.get('id') if isinstance(item, dict) else None
+        if key in cited or (isinstance(embedded_id, str) and embedded_id in cited):
+            if embedded_id != key:
+                raise ReviewError('Mismatched retained check.')
+            checks.append(item)
+    if len(checks) > 64 or len({check['id'] for check in checks}) != len(checks):
+        raise ReviewError('Invalid check set.')
+    receipts = []
+    for check in checks:
+        ref = check['id']
+        if (not re.fullmatch(rf'CHECK-{state["round"]}-(?:R[0-9]+-)?[1-9][0-9]*', ref) or
+                type(check['exit_code']) is not int or check['exit_code'] != 0 or
+                not isinstance(check.get('output'), str) or
+                check['target_fingerprint'] != state['target_fingerprint'] or
+                check['argv'] != state['check_commands'][int(ref.split('-')[-1]) - 1]):
+            raise ReviewError('Invalid cited check.')
+        matched = None
+        for path in folder.glob(ref + '-*.json'):
+            if not re.fullmatch(ref + r'-[0-9]+\.json', path.name):
+                continue
+            record = load(path)
+            if record['id'] != ref:
+                raise ReviewError('Mismatched check receipt.')
+            if record['target_fingerprint'] != check['target_fingerprint']:
+                continue
+            # A failed result for this same attempt contradicts a passing one.
+            # An explicit rerun has its own ID and does not collide here.
+            if (type(record['exit_code']) is not int or record['exit_code'] != 0 or
+                    record['argv'] != check['argv'] or not isinstance(record['output'], str)):
+                raise ReviewError('Contradictory check receipt.')
+            if dumps(record) == dumps(check):
+                matched = {'source': 'checks/' + path.name, 'value': check}
+        if matched is None:
+            raise ReviewError('Missing check receipt.')
+        receipts.append(matched)
+    if (not cited.issubset({c['id'] for c in checks}) or
+            local_check_condition(state, receipts)['status'] != 'PASS'):
+        raise ReviewError('Checks unavailable.')
+    return receipts
+
+
+def draft_eligibility(run, project, head, pr_base):
+    """Return only individual rechecked changes. Review evidence cannot prove behavior."""
+    if (not run.is_absolute() or not project.is_absolute() or run.is_symlink() or project.is_symlink()
+            or any(not re.fullmatch(r'[a-f0-9]{40}(?:[a-f0-9]{24})?', sha) for sha in (head, pr_base))
+            or head == pr_base):
+        raise ReviewError('Expected a named local review and two commits.')
+    run, project = run.resolve(strict=True), project.resolve(strict=True)
+    load, stable = draft_inputs(run)
+    state = load(run / 'state.json')
+    require_current_protocol(state)
+    if (not local_finalization(state) or state['status'] != 'complete' or state['stage'] != 'finalize' or
+            state['run_id'] != run.name or str(uuid.UUID(run.name)) != run.name or
+            state['project'] != str(project) or run.is_relative_to(project) or state['base'] != pr_base or
+            len(state['findings']) > 64 or len({f['id'] for f in state['findings']}) != len(state['findings'])):
+        raise ReviewError('Unsupported review.')
+    effective_profile(state)
+    finding_validator = VALIDATOR.evolve(schema=SCHEMA['properties']['findings'])
+    if (not finding_validator.is_valid(state['findings']) or not complete_findings(state) or
+            any(not f['rationale'].strip() or not valid_scoped_location(state, f['location'])
+                for f in state['findings'])):
+        raise ReviewError('Invalid terminal findings.')
+    accepted = [f for f in state['findings'] if f['disposition'] == 'ACCEPTED']
+    if type(state['round']) is not int or state['round'] != int(bool(accepted)):
+        raise ReviewError('Invalid repair round.')
+    stages = draft_stages(run, state, load, repaired=bool(accepted))
+    receipts = draft_checks(run, state, load)
+    if accepted:
+        before, repair, recheck, final = (stages[stage] for stage in ('adjudicate', 'repair', 'recheck', 'finalize'))
+        artifacts = [{'source': 'artifacts/' + row['artifact_id'] + '.json', 'value': row}
+                     for row in (recheck, final)]
+        if finding_condition(state, artifacts, receipts)['status'] != 'PASS':
+            raise ReviewError('Missing independent evidence.')
+    inspect = draft_git(project)
+    identity = verify_target(run, head, pr_base, load=load, inspect=inspect)
+    if identity['status'] != 'PASS' or identity['conditions']['head']['observed'] != head:
+        raise ReviewError('Evidence or checkout changed.')
+    changed = set(identity['conditions']['changed_paths']['frozen_base_to_head'])
+    eligible = []
+    for item in accepted:
+        for record in (before, repair):
+            matches = [f for f in record['findings'] if f['id'] == item['id']]
+            if (len(matches) != 1 or matches[0]['disposition'] != 'ACCEPTED' or
+                    any(item[key] != matches[0][key] for key in FINDING_DEFINITION_FIELDS)):
+                raise ReviewError('Finding changed.')
+        path = scoped_location_path(state, item['location'])
+        if path not in changed:
+            continue
+        if before['target']['files'][path] == repair['target']['files'][path]:
+            continue
+        kinds = set()
+        for ref in item['verification_evidence']:
+            if ref.startswith('CHECK-'):
+                kinds.add('check')
+            elif ref == 'SOURCE:' + path:
+                kinds.add('source')
+        if kinds:
+            key = digest(['draft-v1', state['run_id'], head, state['target_fingerprint'], item['id']])
+            eligible.append({'id': key, 'evidence': sorted(kinds)})
+    if eligible:
+        tracked = inspect(['git', '--literal-pathspecs', 'ls-files', '-v', '-z', '--', *state['scope']],
+                          project, text=False)
+        expected = sorted(b'H ' + os.fsencode(path) for path, content in repair['target']['files'].items()
+                          if content is not None)
+        if tracked.returncode or sorted(tracked.stdout.split(b'\0')) != [b'', *expected]:
+            raise ReviewError('Reviewed scope is not represented by normal tracked paths.')
+    draft_checks(run, state, load)
+    if not stable():
+        raise ReviewError('Evidence changed.')
+    return eligible
+
+
+def draft_command():
+    # Never echo arguments, provider output, private paths, diagnostics or exception text.
+    findings, code = [], 0
+    try:
+        with contextlib.redirect_stderr(io.StringIO()):
+            args = build_parser().parse_args()
+        findings = draft_eligibility(args.run, args.project, args.head, args.pr_base)
+    except SystemExit as exc:
+        if not exc.code:
+            return
+        code = 2
+    except (ReviewError, OSError, ValueError, TypeError, KeyError, IndexError, AttributeError,
+            RuntimeError, OverflowError, subprocess.TimeoutExpired):
+        code = 2
+    print(dumps({'version': 1, 'eligible': bool(findings), 'findings': findings}), end='')
+    if code:
+        sys.exit(code)
+
+
 PR_FIELDS = 'url,title,body,state,isDraft,headRefOid,baseRefOid,updatedAt,closingIssuesReferences,mergeable,reviewDecision'
 ISSUE_FIELDS = 'url,title,body,state'
 CHECK_FIELDS = 'name,state,bucket,link'
@@ -3426,6 +3726,12 @@ def build_parser():
     verify.add_argument('run', type=Path)
     verify.add_argument('--head', required=True, help='Observed PR head commit SHA.')
     verify.add_argument('--pr-base', required=True, help='Observed PR base commit SHA.')
+    draft = sub.add_parser('draft-eligibility', allow_abbrev=False,
+                           help='Return opaque references to repaired, rechecked findings on this local commit.')
+    draft.add_argument('run', type=Path)
+    draft.add_argument('--project', required=True, type=Path)
+    draft.add_argument('--head', required=True)
+    draft.add_argument('--pr-base', required=True)
     delivery = sub.add_parser('delivery-evidence', help='Collect read-only mechanical PR/run evidence.')
     delivery.add_argument('run', type=Path)
     delivery.add_argument('--pr', required=True)
@@ -3464,6 +3770,8 @@ def build_parser():
 
 
 def main():
+    if sys.argv[1:2] == ['draft-eligibility']:
+        return draft_command()
     args = build_parser().parse_args()
     try:
         if args.action == 'delivery-evidence':

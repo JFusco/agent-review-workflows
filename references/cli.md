@@ -114,6 +114,20 @@ If the [clean-context prerequisite](#preparing-review-evidence-for-delivery) was
 
 Artifact root precedence: `--runs-dir`, `AGENT_REVIEW_RUNS_DIR`, `$CODEX_HOME/review-runs`, then `~/.codex/review-runs`. Artifacts must remain outside the target project. The target defaults to the invocation directory; Git projects must use their repository root. Run permissions may require access to this artifact directory and the selected project.
 
+### Check repaired findings for a private draft
+
+```text
+PYTHON HELPER draft-eligibility RUN --project WORKTREE --head HEAD_SHA --pr-base BASE_SHA
+```
+
+The trusted local caller supplies the absolute path to one completed version-3 implementation run and its exact Git worktree before cleanup. Use the full committed head and the exact base frozen for review. Unlike delivery verification, an advanced base requires a fresh review here. The caller owns authorization and mapping a linked worktree to the correct project.
+
+The result has a fixed shape. For example, an empty result is `{"version":1,"eligible":false,"findings":[]}`. The flag means at least one individual finding qualified. Each entry contains an opaque `id` stable for the same run, head, target and finding, plus an `evidence` list. A `source` entry means the independent reviewer cited the changed file. A `check` entry means a cited check has a matching successful receipt for this target. Neither establishes that a test reproduced the original failure. No draft text, lesson, verification badge or sharing decision is produced.
+
+The command checks the terminal target, check receipts, adjudicated repair and independent recheck locally. It omits rejected findings, unchanged files, unrelated source references and repairs absent from the final diff. It accepts at most 64 findings, 64 ledger entries and 64 relevant check receipts, with a total read limit of 128 review evidence files and 64 MiB. Exit 0 returns the result. Exit 2 returns the empty result for invalid input or unavailable evidence. Do not infer a successful review from an empty result. No broad delivery collection, provider calls, writes or hosted requests occur. Existing skill execution is unchanged.
+
+A failing receipt for the same check ID and target invalidates that attempt even if another receipt says it passed. Explicit reruns have their own IDs.
+
 ## Run and interact
 
 ```text
