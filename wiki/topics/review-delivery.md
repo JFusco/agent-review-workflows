@@ -31,3 +31,10 @@ checkout drift also invalidates the combined observation as UNKNOWN while
 preserving the identity report.
 No provider, check execution, credential acquisition, or project/run/GitHub write
 is part of collection.
+
+The separate [draft eligibility command](../../references/cli.md#check-repaired-findings-for-a-private-draft)
+uses one named local run and the matching clean worktree. It identifies findings
+that survived adjudication, changed during repair and passed independent recheck.
+Only opaque references and evidence kinds leave the helper. Source inspection
+and successful checks cannot alone establish behavioral reproduction. The
+calling application owns any proposed text, user review and later reuse.
