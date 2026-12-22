@@ -37,9 +37,9 @@ AGENT_TO_PROFILE_ROLE = {agent: profile for profile, agent in PROFILE_ROLE_TO_AG
 ROLE_PROVIDERS = {'reviewer': 'claude', 'coordinator': 'codex', 'implementer': 'codex', 'researcher': 'codex'}
 DEFAULT_FALLBACKS = {
     'reviewer': [{'provider': 'codex', 'model': 'gpt-6.3-astra', 'effort': 'high'}],
-    'coordinator': [{'provider': 'codex', 'model': 'gpt-6.1-sol', 'effort': 'xhigh'}],
+    'coordinator': [{'provider': 'codex', 'model': 'gpt-6.2-sol', 'effort': 'xhigh'}],
     'implementer': [],
-    'researcher': [],
+    'researcher': [{'provider': 'codex', 'model': 'gpt-6.2-sol', 'effort': 'xhigh'}],
 }
 ROLE_LABELS = {
     'opus': 'independent reviewer',
@@ -65,11 +65,11 @@ CLAUDE_ALIAS_FAMILIES = {
 DEFAULT_PROFILES = {
     'review-plan': {
         'reviewer': {'model': 'claude-opus-5-6', 'effort': 'high'},
-        'coordinator': {'model': 'gpt-6.3-astra', 'effort': 'max'},
+        'coordinator': {'model': 'gpt-6.3-astra', 'effort': 'xhigh'},
     },
     'review-implementation': {
         'reviewer': {'model': 'claude-opus-5-6', 'effort': 'high'},
-        'coordinator': {'model': 'gpt-6.3-astra', 'effort': 'max'},
+        'coordinator': {'model': 'gpt-6.3-astra', 'effort': 'xhigh'},
         'implementer': {'model': 'gpt-6.2-sol', 'effort': 'xhigh'},
     },
 }
@@ -179,19 +179,19 @@ def validate_fallbacks(role_name, candidates, *, new_run=False):
         raise ReviewError('fallbacks must be a list of at most two candidates.')
     if role_name == 'implementer' and candidates:
         raise ReviewError('Implementation writers cannot automatically fall back; reconcile interrupted repairs.')
-    if role_name == 'researcher' and candidates:
-        raise ReviewError('Researcher fallback is disabled; retry the frozen Codex configuration explicitly.')
     seen = set()
     for candidate in candidates:
         if not isinstance(candidate, dict) or set(candidate) != {'provider', 'model', 'effort'}:
             raise ReviewError('Each fallback must define exactly provider, model, and effort.')
         provider = candidate['provider']
-        if provider not in ('claude', 'codex') or (role_name == 'coordinator' and provider != 'codex'):
+        if provider not in ('claude', 'codex') or (role_name != 'reviewer' and provider != 'codex'):
             raise ReviewError('Fallback provider must preserve the role provider boundary.')
         if new_run and role_name == 'reviewer':
             reviewer_provider(candidate)
         for field in ('model', 'effort'):
             validate_setting(role_name, field, candidate[field], 'fallback', provider)
+        if role_name == 'researcher' and candidate['model'].startswith('claude-'):
+            raise ReviewError('Researcher fallback requires a Codex model.')
         identity = tuple(candidate[k] for k in ('provider', 'model', 'effort'))
         if identity in seen:
             raise ReviewError('Duplicate fallback candidate.')

@@ -13,10 +13,11 @@ See the [agent profile](cli.md#agent-profiles) for the researcher default. Resol
 effort per field using start flags, installation-local `review-plan.researcher`,
 then defaults. The frozen profile appears in the original snapshot, packets,
 status, and handoff. `--researcher-model` and `--researcher-effort` are plan-only.
-Researcher provider is fixed to Codex, and nonempty fallback lists are rejected.
-Capacity or model failures block visibly; use the shared explicit retry procedure.
-Each attempt starts a separate fresh session. Reviewer and coordinator settings
-and existing fallback policy are unchanged.
+Ordinary research attempts use the [recorded fallback policy](cli.md#recorded-model-fallback).
+Every candidate uses Codex in a fresh session with the same research permissions
+and brief requirements. A switch affects only the researcher. Exhaustion blocks
+before review. Explicit retry retains the selected candidate and correction budget.
+Saved runs with no research backups still stop on capacity failure.
 
 The researcher uses an isolated `research-scratch/` working directory and a
 helper-owned named permission profile extending `:read-only`. Its only write
@@ -35,8 +36,8 @@ settings and local sandbox probes do not prove provider execution.
 
 For the recognized nested Codex startup failure, the
 [guarded researcher launch](cli.md#research-startup-recovery-and-guarded-researcher-launch)
-provides one explicitly approved launcher attempt with this same permission
-profile. It never changes the frozen settings or skips required research.
+provides one explicitly approved attempt with the selected candidate and this
+same permission profile. The guard never retries or switches candidates.
 
 ## Investigation and brief
 

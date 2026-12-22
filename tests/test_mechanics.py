@@ -186,7 +186,7 @@ class MechanicsTests(MechanicsFixture, unittest.TestCase):
         r.write_new(response_path, data)
         request_bytes = (self.run/'external-request.json').read_bytes()
         with patch.object(r, 'execute_process') as execute:
-            self.cli('submit', '--response', str(response_path), '--model', 'gpt-6.3-astra', '--effort', 'max')
+            self.cli('submit', '--response', str(response_path), '--model', 'gpt-6.3-astra', '--effort', 'xhigh')
         execute.assert_not_called()
         self.assertEqual(r.read_json(self.run/'state.json')['status'], 'complete')
         self.assertEqual((self.run/'external-request.json').read_bytes(), request_bytes)
@@ -296,7 +296,7 @@ class MechanicsTests(MechanicsFixture, unittest.TestCase):
         self.assertIn('No findings', (self.run/'final.md').read_text())
         for action in ('retry', 'rerun-checks', 'reconcile', 'decide', 'submit'):
             extra = {'reconcile': ['--note', 'Inspected'], 'decide': ['--instruction', 'Actual decision'],
-                     'submit': ['--response', str(self.root/'missing'), '--model', 'gpt-6.3-astra', '--effort', 'max']}.get(action, [])
+                     'submit': ['--response', str(self.root/'missing'), '--model', 'gpt-6.3-astra', '--effort', 'xhigh']}.get(action, [])
             with self.subTest(action=action), self.assertRaises(SystemExit):
                 self.cli(action, *extra)
         self.assertEqual(saved, (self.run/'state.json').read_bytes())
@@ -358,7 +358,7 @@ class MechanicsTests(MechanicsFixture, unittest.TestCase):
         data = self.response()
         response = self.root/'external-finalize.json'
         r.write_new(response, data)
-        self.cli('submit', '--response', str(response), '--model', 'gpt-6.3-astra', '--effort', 'max')
+        self.cli('submit', '--response', str(response), '--model', 'gpt-6.3-astra', '--effort', 'xhigh')
         self.assertEqual(r.read_json(self.run/'state.json')['ledger'][-1]['agent']['model'], 'gpt-6.3-astra')
         self.assertEqual(saved_original, (self.run/'original.json').read_bytes())
 

@@ -5,10 +5,10 @@ defines the configurable model and effort contract. Plan, implementation, and
 diff reviews share the profile resolution rules in the
 [CLI procedure](../../references/cli.md#agent-profiles).
 
-[Issue #127](https://github.com/JFusco/agent-review-workflows/issues/127) selects
-Astra 6.3 Max for coordination and Astra 6.3 High for plan research and for a
-Codex reviewer with no model or effort specified. See the
-[Astra 6.3 journal](../journal/2026-12-12-astra-63.md) for installation checks.
+[Issue #138](https://github.com/JFusco/agent-review-workflows/issues/138) sets
+Astra 6.3 XHigh for coordination across all three modes. Plan research and a
+Codex reviewer with no model or effort specified retain Astra 6.3 High from
+the [Astra 6.3 upgrade](../journal/2026-12-12-astra-63.md).
 The [Opus 5.6 update](../journal/2026-12-21-opus-56-reviewer.md) sets Opus 5.6
 High as the default independent reviewer. Sol 6.2 XHigh remains the default
 writer from the [previous model refresh](../journal/2026-11-19-review-model-profiles.md).
@@ -36,8 +36,10 @@ Saved runs missing current protocol markers stop before dispatch. Existing curre
 runs retain their saved primary profile and timeout, and have no fallback when
 no candidate snapshot exists. New runs freeze Astra 6.3 High as the default
 reviewer backup under [issue #132](https://github.com/JFusco/agent-review-workflows/issues/132)
-and Sol 6.1 XHigh as the coordinator backup. Selections and failed attempts remain
-visible through recovery; sessions are never resumed across model switches.
+and Sol 6.2 XHigh as the backup for both coordination and plan research.
+Each role selects its own candidate and starts a fresh session on a switch.
+The [research fallback journal](../journal/2026-12-22-research-fallback.md)
+records why the old Sol 6.1 pin changed and how saved runs behave.
 
 ## External coordinator boundary
 
