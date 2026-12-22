@@ -9,7 +9,14 @@ Agent Review Workflows provides six installable agent skills for evidence-backed
 - `review-delivery`: assesses an explicit GitHub PR against a terminal review run, its issue, and required checks without changing them.
 - `review-suite-eval`: compares the evidence and observable cost of two existing review runs without changing them.
 
-The built-in profile for new runs uses Opus 5.6 High for independent review and recheck, with Astra 6.3 High as the [reviewer fallback](references/cli.md#recorded-model-fallback). Astra 6.3 High handles plan research, Astra 6.3 Max handles coordination, and Sol 6.2 XHigh handles implementation repair. Installation-local profiles and explicit per-run overrides can select other model and effort combinations with frozen provider routing and the same single-writer boundary.
+New runs use these defaults unless an installation profile or a start flag overrides them. The helper records each [fallback](references/cli.md#recorded-model-fallback) and keeps the role’s permissions unchanged.
+
+| Role | Primary | Fallback |
+| --- | --- | --- |
+| Plan research | Astra 6.3 High | Sol 6.2 XHigh |
+| Independent review and recheck | Opus 5.6 High | Astra 6.3 High |
+| Coordination | Astra 6.3 XHigh | Sol 6.2 XHigh |
+| Implementation repair | Sol 6.2 XHigh | None |
 
 Invoke a skill in Codex by name. Finishing ordinary work does not launch a cycle. Plan review always stops before application implementation.
 
@@ -17,7 +24,7 @@ Review runs keep a revision-bound decision ledger and separate review from repai
 
 ## How it works
 
-New plan reviews use `research → review → adjudicate → recheck` when refinement is needed. The coordinator always checks completeness, even after a clean review. Unchanged sound plans finish in three calls; first-pass corrected plans finish in four, with at most two refinement attempts. Stage-specific JSON responses carry only new findings, owned assessments, and any complete refinement. The helper assigns finding IDs, preserves canonical definitions, validates current evidence, and routes completion. Research is validated and cited before review and reused through refinements. See [required research](references/research.md) and the [plan protocol](references/plan-protocol.md) for the contracts. Schema-2 saved plan runs retain their original two-role routing with research labeled unrecorded.
+New plan reviews use `research → review → adjudicate → recheck` when refinement is needed. The coordinator always checks completeness, even after a clean review. Without retries or fallbacks, unchanged sound plans finish in three calls and first-pass corrected plans finish in four. A run allows at most two refinements. Stage-specific JSON responses carry only new findings, owned assessments, and any complete refinement. The helper assigns finding IDs, preserves canonical definitions, validates current evidence, and routes completion. Research is validated and cited before review and reused through refinements. See [required research](references/research.md) and the [plan protocol](references/plan-protocol.md) for the contracts. Schema-2 saved plan runs retain their original two-role routing with research labeled unrecorded.
 
 Implementation reviews follow this sequence:
 
@@ -70,15 +77,15 @@ Add any desired partial overrides to the ignored `runtime.local.json` beside thi
     "review-plan": {
       "researcher": { "model": "gpt-6.3-astra", "effort": "high" },
       "reviewer": { "model": "claude-opus-5-6", "effort": "high" },
-      "coordinator": { "model": "gpt-6.3-astra", "effort": "max" }
+      "coordinator": { "model": "gpt-6.3-astra", "effort": "xhigh" }
     },
     "review-diff": {
       "reviewer": { "model": "claude-opus-5-6", "effort": "high" },
-      "coordinator": { "model": "gpt-6.3-astra", "effort": "max" }
+      "coordinator": { "model": "gpt-6.3-astra", "effort": "xhigh" }
     },
     "review-implementation": {
       "reviewer": { "model": "claude-opus-5-6", "effort": "high" },
-      "coordinator": { "model": "gpt-6.3-astra", "effort": "max" },
+      "coordinator": { "model": "gpt-6.3-astra", "effort": "xhigh" },
       "implementer": { "model": "gpt-6.2-sol", "effort": "xhigh" }
     }
   }
@@ -89,7 +96,7 @@ Select a Codex primary reviewer with `--reviewer-provider codex --reviewer-model
 
 `start` also accepts `--reviewer-model`, `--reviewer-effort`, `--coordinator-model`, `--coordinator-effort`, plan-only `--researcher-model` / `--researcher-effort`, and implementation-only `--implementer-model` / `--implementer-effort`. Explicit flags override the installation profile, which overrides built-in defaults. The complete result is recorded in the run and used unchanged on resume. Configuration errors fail before run artifacts are created; new runs use a 30-minute per-call timeout, one recorded corrective re-prompt for read-only contract rejections, and bounded, recorded read-only model fallbacks for explicit capacity failures. See [fallback configuration and recovery](references/cli.md#recorded-model-fallback). Existing runs retain their saved candidates and gain contract correction; `retry --timeout` changes a blocked run's per-call timeout.
 
-New plan runs use state schema 3, plan protocol 2, and research contract 1. Researcher fallback is disabled; the Codex CLI must support named permission profiles. Existing current-protocol runs retain their frozen profiles, including Sol 6. New implementation runs use state version 3 with local finalization; supported version-2 implementation runs keep coordinator finalization. Obsolete runs without current protocol markers stop before dispatch; preserve their artifacts and start a new run. Updating the helper does not migrate run artifacts. Future read-only CLI attempts start fresh from the complete current packet; historical and in-flight calls remain unchanged. For an explicit Fable 5.2 review, see the [per-run reviewer override](references/cli.md#agent-profiles).
+New plan runs use state schema 3, plan protocol 2, and research contract 1. All research attempts require a Codex CLI with named permission profiles. Existing current-protocol runs retain their frozen profiles, including Sol 6. New implementation runs use state version 3 with local finalization; supported version-2 implementation runs keep coordinator finalization. Obsolete runs without current protocol markers stop before dispatch; preserve their artifacts and start a new run. Updating the helper does not migrate run artifacts. Future read-only CLI attempts start fresh from the complete current packet; historical and in-flight calls remain unchanged. For an explicit Fable 5.2 review, see the [per-run reviewer override](references/cli.md#agent-profiles).
 
 Large CLI packets use validated, readable evidence bundles above 900,000 UTF-8
 bytes; smaller packets remain inline. The canonical 4 MiB ceiling and all review

@@ -71,9 +71,11 @@ visible. Material changes to requirements or scope require a new run. Existing
 finding IDs, user-decision routing, independent rechecks, and two-refinement limit
 remain in force. The researcher cannot write to the reviewed project.
 
-The provisional researcher default is Codex Astra high, configurable and frozen
-per run, with no automatic researcher fallback. Permission-profile and evidence
-contracts are defined once in the [research reference](../../references/research.md).
+[Issue #138](https://github.com/JFusco/agent-review-workflows/issues/138) gives
+ordinary plan research a recorded Codex fallback. An additional attempt still
+requires the same permissions and cited brief. See the
+[agent profiles](review-agent-profiles.md) for defaults and the
+[research reference](../../references/research.md) for the acceptance contract.
 Local fixtures and sandbox probes do not establish live model quality or usage;
 the planned Astra high/xhigh and Opus high comparison remains separate.
 
@@ -83,7 +85,8 @@ the planned Astra high/xhigh and Opus high comparison remains separate.
 separate `step --codex-research-only` boundary for the required researcher when
 nested Codex startup fails. The existing read-only review guard still excludes
 research. After sandboxed retry/freshness checks, an explicitly approved launcher
-runs one attempt using the original restricted research profile and frozen model.
+runs one attempt using the original restricted research profile and the selected
+candidate from the frozen list.
 Accepted research enters the ordinary independent review path; failures retain
 receipts without automatic retries or fallback. The
 [recovery procedure](../../references/cli.md#research-startup-recovery-and-guarded-researcher-launch)

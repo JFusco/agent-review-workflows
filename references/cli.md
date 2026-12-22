@@ -8,7 +8,7 @@ Review packets ask each role to act as a pragmatic, minimalist senior software a
 
 ## Agent profiles
 
-The ignored installation-local `runtime.local.json` may contain partial profiles under `skills.review-plan`, `skills.review-implementation`, and `skills.review-diff`. All modes support `reviewer` (Claude by default) and `coordinator` (Codex); implementation adds `implementer` (Codex by default), and new plan runs add `researcher` (Codex). Research procedure and permissions are defined in [required research](research.md). Each role accepts `model`, `effort`, and an optional ordered `fallbacks` list. The reviewer also accepts `provider` (`claude` or `codex`). Coordination and research use Codex. New implementer profiles route `claude-` model IDs to Claude and other IDs to Codex; the resolved provider is frozen with the profile. Reviewer fallbacks may use Claude or Codex; coordinator fallbacks use Codex. Implementation writers do not fall back.
+The ignored installation-local `runtime.local.json` may contain partial profiles under `skills.review-plan`, `skills.review-implementation`, and `skills.review-diff`. All modes support `reviewer` (Claude by default) and `coordinator` (Codex); implementation adds `implementer` (Codex by default), and new plan runs add `researcher` (Codex). Research procedure and permissions are defined in [required research](research.md). Each role accepts `model`, `effort`, and an optional ordered `fallbacks` list. The reviewer also accepts `provider` (`claude` or `codex`). Coordination and research use Codex. New implementer profiles route `claude-` model IDs to Claude and other IDs to Codex; the resolved provider is frozen with the profile. Reviewer fallbacks may use Claude or Codex. Coordinator and researcher fallbacks must use Codex. Implementation writers do not fall back.
 
 ```json
 {
@@ -16,15 +16,15 @@ The ignored installation-local `runtime.local.json` may contain partial profiles
     "review-plan": {
       "researcher": { "model": "gpt-6.3-astra", "effort": "high" },
       "reviewer": { "model": "claude-opus-5-6", "effort": "high" },
-      "coordinator": { "model": "gpt-6.3-astra", "effort": "max" }
+      "coordinator": { "model": "gpt-6.3-astra", "effort": "xhigh" }
     },
     "review-diff": {
       "reviewer": { "model": "claude-opus-5-6", "effort": "high" },
-      "coordinator": { "model": "gpt-6.3-astra", "effort": "max" }
+      "coordinator": { "model": "gpt-6.3-astra", "effort": "xhigh" }
     },
     "review-implementation": {
       "reviewer": { "model": "claude-opus-5-6", "effort": "high" },
-      "coordinator": { "model": "gpt-6.3-astra", "effort": "max" },
+      "coordinator": { "model": "gpt-6.3-astra", "effort": "xhigh" },
       "implementer": { "model": "gpt-6.2-sol", "effort": "xhigh" }
     }
   }
@@ -32,6 +32,8 @@ The ignored installation-local `runtime.local.json` may contain partial profiles
 ```
 
 Those values are also the built-in defaults. Claude effort accepts `low`, `medium`, `high`, `xhigh`, or `max`. Codex effort accepts `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, or `ultra`; the selected model may support only a subset. Model identifiers must be nonblank and contain no whitespace. The provider CLI remains authoritative for model availability and model/effort compatibility; unclassified rejection stops the workflow. See [Recorded model fallback](#recorded-model-fallback) for eligible capacity failures.
+
+To adopt the new coordination and research defaults, remove any `coordinator.effort` pin to `max` and any `coordinator.fallbacks` or `researcher.fallbacks` overrides from the relevant skill profiles. To request Max for one run, use `start ... --coordinator-effort max`. Existing runs retain their saved effort and backups, including Sol 6.1 or an empty research list.
 
 To use Opus 5.6 High with an older installation profile, remove the previous Claude reviewer model and effort overrides in `runtime.local.json` or update them to the values above before starting a new review. Remove a custom reviewer `fallbacks` list to inherit the built-in Astra 6.3 High backup. Reinstalling the skill links preserves local profiles.
 
@@ -47,7 +49,7 @@ The `agent_providers` snapshot freezes provider routing in state and the origina
 
 New runs default to a 1800-second (30-minute) timeout for each model call and configured check. `start --timeout SECONDS` overrides it from 1 to 14400 seconds. `retry RUN --timeout SECONDS` resets a blocked read-only stage and sets the run's per-call timeout for all later model calls and checks, within the same bounds, recording the change in `handoff.md`. Each fallback call gets the same timeout; the finite candidate list bounds total attempts. Existing runs keep their saved timeout and candidates; runs predating this feature have no fallback candidates. Contract correction applies to every current-protocol run and uses only its frozen candidates. Start a new run to use the new defaults; never edit saved state to retrofit them.
 
-The built-in read-only fallbacks are Codex Astra 6.3 / `high` for the reviewer and Codex Sol 6.1 / `xhigh` for the coordinator. Fallback selections persist for the role through later stages and recovery. Capacity failures, timeouts, and incomplete `max_output_tokens` responses are eligible. A read-only response rejected by the stage contract is re-dispatched once per selected candidate with the rejection reason appended to the prompt; a second rejection selects the next candidate or blocks. `retry` repeats the latest rejection reason for that stage and revision from the separate rejection history, without replenishing the automatic correction budget. See [research recovery](research.md#acceptance-reuse-and-recovery) for saved-run compatibility. Other extraction errors, such as an unexpected model or session, never trigger correction. The writer retains its frozen primary configuration and never automatically retries. Review and coordination always use independent sessions, including when they select the same model.
+The built-in read-only fallbacks are Codex Astra 6.3 / `high` for the reviewer and Codex Sol 6.2 / `xhigh` for both the coordinator and plan researcher. Fallback selections persist for the role through later stages and recovery. Capacity failures, timeouts, and incomplete `max_output_tokens` responses are eligible. A read-only response rejected by the stage contract is re-dispatched once per selected candidate with the rejection reason appended to the prompt; a second rejection selects the next candidate or blocks. `retry` repeats the latest rejection reason for that stage and revision from the separate rejection history, without replenishing the automatic correction budget. See [research recovery](research.md#acceptance-reuse-and-recovery) for saved-run compatibility. Other extraction errors, such as an unexpected model or session, never trigger correction. The writer retains its frozen primary configuration and never automatically retries. Review and coordination always use independent sessions, including when they select the same model.
 
 Override a role's ordered fallback list in `runtime.local.json`, for example:
 
@@ -58,16 +60,16 @@ Override a role's ordered fallback list in `runtime.local.json`, for example:
       "reviewer": {
         "fallbacks": [
           { "provider": "codex", "model": "gpt-6.3-astra", "effort": "high" },
-          { "provider": "codex", "model": "gpt-6.1-sol", "effort": "xhigh" }
+          { "provider": "codex", "model": "gpt-6.2-sol", "effort": "xhigh" }
         ]
       },
-      "coordinator": { "fallbacks": [] }
+      "researcher": { "fallbacks": [] }
     }
   }
 }
 ```
 
-Each list permits at most two distinct candidates with exactly `provider`, `model`, and `effort`. Effort is validated against the candidate provider. An empty list disables fallback; an exact duplicate of the primary is omitted at start. Nonempty writer and researcher fallback lists are rejected. Start model/effort overrides affect the primary only.
+Each list permits at most two distinct candidates with exactly `provider`, `model`, and `effort`. Effort is validated against the candidate provider. An empty list disables fallback; an exact duplicate of the primary is omitted at start. The example disables research fallback. Researcher candidates must use Codex and cannot specify a `claude-` model. Nonempty writer fallback lists are rejected. Start model/effort overrides affect the primary only.
 
 A model-call timeout, explicit provider errors identifying unavailable models, rate/usage/quota/token/credit exhaustion, context exhaustion, overload, or an incomplete `max_output_tokens` response can advance the list, as can a contract rejection that persists after its one corrective re-prompt. Check failures and state preconditions, such as finalization without passing checks, never select models. Unknown errors, login/permission failures, extraction identity errors, stale targets, and manual interruption stop normally. Exhaustion blocks visibly. A repair timeout remains `interrupted`: inspect partial writes and reconcile rather than launching another writer.
 

@@ -54,7 +54,10 @@ class PlanResearchTests(unittest.TestCase):
         self.assertEqual((state['schema_version'], state['plan_protocol_version'],
                           state['research_contract_version'], state['stage']), (3, 2, 1, 'research'))
         self.assertEqual(state['agent_profile']['researcher'], {'model': 'gpt-6.3-astra', 'effort': 'high'})
-        self.assertEqual(state['agent_fallbacks']['researcher'], [])
+        backup = [{'provider': 'codex', 'model': 'gpt-6.2-sol', 'effort': 'xhigh'}]
+        for view in (state, r.read_json(run / 'original.json'), r.packet(state), r.status_payload(run, state)):
+            self.assertEqual(view['agent_fallbacks']['researcher'], backup)
+            self.assertEqual(view['agent_fallbacks']['coordinator'], backup)
         self.assertFalse(list((run / 'calls').iterdir()))
         self.assertIn('required; awaiting research', (run / 'handoff.md').read_text())
         self.assertEqual(r.read_json(run / 'original.json')['research_contract_version'], 1)
@@ -139,8 +142,26 @@ class PlanResearchTests(unittest.TestCase):
             with self.assertRaises(r.ReviewError):
                 r.validate_runtime_config({'skills': {r.MODE_TO_SKILL[mode]: {'researcher': {}}}})
             self.assertNotIn('researcher', r.DEFAULT_PROFILES[r.MODE_TO_SKILL[mode]])
-        with self.assertRaisesRegex(r.ReviewError, 'fallback is disabled'):
-            r.validate_fallbacks('researcher', [{'provider': 'codex', 'model': 'gpt-other', 'effort': 'high'}])
+
+    def test_research_fallback_is_codex_only_and_frozen(self):
+        backup = {'provider': 'codex', 'model': 'gpt-other', 'effort': 'high'}
+        before = set(self.run.parent.iterdir())
+        for invalid in ({'provider': 'claude'}, {'model': 'claude-opus-5-6'}, {'effort': 'unknown'}):
+            with self.subTest(invalid=invalid):
+                candidate = {**backup, **invalid}
+                r.RUNTIME_CONFIG.write_text(r.dumps({'skills': {'review-plan': {
+                    'researcher': {'fallbacks': [candidate]}}}}))
+                with self.assertRaises(r.ReviewError):
+                    r.initialize(self.args)
+                self.assertEqual(set(self.run.parent.iterdir()), before)
+                with self.assertRaises(r.ReviewError):
+                    r.validate_fallbacks('researcher', [candidate])
+        r.RUNTIME_CONFIG.write_text(r.dumps({'skills': {'review-plan': {
+            'researcher': {'fallbacks': [backup]}}}}))
+        run, state = r.initialize(self.args)
+        r.RUNTIME_CONFIG.unlink()
+        self.assertTrue(r.select_fallback(run, state, run, 'fixture capacity failure'))
+        self.assertEqual(r.agent_candidate(r.read_json(run / 'state.json'), 'researcher'), backup)
 
     def test_accepted_research_is_immutable_bound_and_given_to_both_roles(self):
         brief = self.brief()
@@ -266,6 +287,12 @@ class PlanResearchTests(unittest.TestCase):
                 self.assertIn('searches[0] (local/repository): ' + expected, str(raised.exception))
 
     def test_explicit_retry_uses_latest_rejection_without_resetting_correction_budget(self):
+        # Freeze the previous defaults, then remove the overrides before dispatch and retry.
+        old_backup = {'provider': 'codex', 'model': 'gpt-6.1-sol', 'effort': 'xhigh'}
+        r.RUNTIME_CONFIG.write_text(r.dumps({'skills': {'review-plan': {
+            'researcher': {'fallbacks': []}, 'coordinator': {'effort': 'max', 'fallbacks': [old_backup]}}}}))
+        self.run, self.state = r.initialize(self.args)
+        r.RUNTIME_CONFIG.unlink()
         good = self.brief()
         first, second = copy.deepcopy(good), copy.deepcopy(good)
         first['searches'][4].update(status='read', source_ids=['RES-002'])
@@ -292,6 +319,9 @@ class PlanResearchTests(unittest.TestCase):
             history = copy.deepcopy(self.state['response_rejections'])
             self.cli('retry')
             self.cli('status')
+            self.assertEqual(r.agent_settings(self.state, 'astra'), ('gpt-6.3-astra', 'max'))
+            self.assertEqual(self.state['agent_fallbacks']['coordinator'], [old_backup])
+            self.assertEqual(self.state['agent_fallbacks']['researcher'], [])
             self.assertEqual(self.state['response_rejections'], history)
             with self.assertRaisesRegex(r.ContractResponseError, 'RES-010, RES-017'):
                 r.advance(self.run, self.state)
@@ -357,34 +387,66 @@ class PlanResearchTests(unittest.TestCase):
         self.assertEqual(len(list((self.run / 'artifacts').iterdir())), 2)
         self.assert_rejected(brief)
 
-    def test_dispatch_uses_isolated_codex_and_fails_without_fallback(self):
+    def test_research_capacity_fallback_keeps_permissions_and_accepts_one_brief(self):
         brief = self.brief()
-        config = {**r.agent_candidate(self.state, 'researcher'), 'observed': {'source': 'fixture'}}
-        with patch.object(r, 'execute_process') as execute, \
-                patch.object(r, 'extract_response', return_value=(brief, 'fixture-session', config)):
+        primary = r.agent_candidate(self.state, 'researcher')
+        backup = self.state['agent_fallbacks']['researcher'][0]
+        permissions = r.research_permission_args(self.state)
+        with patch.object(r, 'execute_process', side_effect=[r.ProviderCallError('fixture capacity'), None]) as execute, \
+                patch.object(r, 'extract_response', return_value=(
+                    brief, 'fixture-session', {**backup, 'observed': {'source': 'fixture'}})):
             r.advance(self.run, self.state)
-        argv, cwd, content, *_ = execute.call_args.args
-        self.assertEqual(str(cwd), self.state['research_access']['scratch'])
-        self.assertIn('web_search="live"', argv)
-        self.assertIn('permissions.plan-research.network.enabled=false', argv)
-        self.assertIn('permissions.plan-research.extends=":read-only"', argv)
-        self.assertIn('default_permissions="plan-research"', argv)
-        self.assertIn('never authority', content)
+        for call, candidate in zip(execute.call_args_list, [primary, backup], strict=True):
+            argv, cwd, content, call_dir, _ = call.args
+            self.assertEqual(r.read_json(call_dir / 'agent.json'), candidate)
+            self.assertEqual(argv[argv.index('--model') + 1], candidate['model'])
+            self.assertIn(f'model_reasoning_effort="{candidate["effort"]}"', argv)
+            self.assertNotIn('resume', argv)
+            self.assertEqual(str(cwd), self.state['research_access']['scratch'])
+            for setting in [*permissions, 'web_search="live"', 'agents.enabled=false']:
+                self.assertIn(setting, argv)
+            self.assertIn('never authority', content)
+        event, = self.state['fallback_history']
+        self.assertEqual((event['stage'], event['from'], event['to']), ('research', primary, backup))
+        self.assertEqual(self.state['agent_selections'], {'researcher': 1})
+        self.assertIn('Fallback at research', (self.run / 'handoff.md').read_text())
+        self.assertEqual(r.accepted_research(self.state), brief)
+        self.assertEqual(self.state['handoff_revision'], 1)
+        self.assertEqual(self.state['ledger'][0]['agent']['model'], backup['model'])
         self.assertEqual(self.state['sessions']['researcher'], 'fixture-session')
         reviewer_argv = r.cli_argv(self.state, self.run / 'calls/reviewer')
         self.assertNotIn('--resume', reviewer_argv)
         self.assertEqual(r.role(self.state), 'opus')
-        self.state = r.read_json(self.run / 'state.json')
-        self.state.update(stage='research', research=None, sessions={})
-        self.state['target_fingerprint'] = r.digest(r.target(self.state))
-        with patch.object(r, 'execute_process', side_effect=r.ProviderCallError('Fixture capacity failure')) as execute:
-            with self.assertRaises(r.ProviderCallError):
+
+    def test_rejected_research_exhausts_corrections_then_retry_keeps_backup(self):
+        def invalid(state, call_dir):
+            return {}, None, {**r.agent_candidate(state, 'researcher'), 'observed': {'source': 'fixture'}}
+
+        with patch.object(r, 'execute_process') as execute, patch.object(r, 'extract_response', side_effect=invalid):
+            with self.assertRaises(r.ContractResponseError):
+                r.advance(self.run, self.state)
+            self.assertEqual(execute.call_count, 4)
+            self.assertEqual(len(self.state['response_corrections']), 2)
+            self.assertEqual(len(self.state['fallback_history']), 1)
+            self.assertEqual((self.state['status'], self.state['stage']), ('blocked', 'research'))
+            self.assertIsNone(self.state['research'])
+            self.assertEqual(self.state['ledger'], [])
+            self.cli('retry')
+            self.assertEqual(r.agent_settings(self.state, 'researcher'), ('gpt-6.2-sol', 'xhigh'))
+            with self.assertRaises(r.ContractResponseError):
+                r.advance(self.run, self.state)
+            self.assertEqual(execute.call_count, 5)
+
+    def test_stale_draft_blocks_research_fallback(self):
+        def stale(*args):
+            self.draft.write_text('Changed draft')
+            raise r.ProviderCallError('fixture timeout')
+
+        with patch.object(r, 'execute_process', side_effect=stale) as execute:
+            with self.assertRaisesRegex(r.ReviewError, 'Original plan file changed'):
                 r.advance(self.run, self.state)
         execute.assert_called_once()
-        self.assertEqual(self.state['status'], 'blocked')
         self.assertEqual(self.state['fallback_history'], [])
-        self.cli('retry')
-        self.assertEqual(self.state['status'], 'ready')
 
     def test_project_changes_and_permission_root_substitution_are_denied(self):
         brief = self.brief()

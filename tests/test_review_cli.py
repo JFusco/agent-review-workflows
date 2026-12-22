@@ -184,7 +184,7 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(len(calls), 2)
         self.assertNotIn('resume', calls[0][0])
         self.assertNotIn('resume', calls[1][0])
-        self.assertIn('gpt-6.1-sol', calls[1][0])
+        self.assertIn('gpt-6.2-sol', calls[1][0])
         self.assertIn('sandbox_mode="read-only"', calls[1][0])
         self.assertEqual(self.state['findings'], before['findings'])
         self.assertEqual(self.state['handoff_revision'], before['handoff_revision'])
@@ -194,7 +194,7 @@ class ReviewTests(unittest.TestCase):
         accept.assert_called_once()
         self.assertIn('Fallback at adjudicate', (self.run/'handoff.md').read_text())
         saved = r.read_json(self.run/'state.json')
-        self.assertEqual(r.agent_settings(saved, 'astra'), ('gpt-6.1-sol', 'xhigh'))
+        self.assertEqual(r.agent_settings(saved, 'astra'), ('gpt-6.2-sol', 'xhigh'))
 
     def test_fallback_exhaustion_blocks_and_retry_does_not_restart_chain(self):
         self.state['stage'] = 'adjudicate'
@@ -1114,7 +1114,7 @@ class ReviewTests(unittest.TestCase):
     def test_default_profile_is_frozen_into_new_runs(self):
         expected = {
             'reviewer': {'model': 'claude-opus-5-6', 'effort': 'high'},
-            'coordinator': {'model': 'gpt-6.3-astra', 'effort': 'max'},
+            'coordinator': {'model': 'gpt-6.3-astra', 'effort': 'xhigh'},
             'implementer': {'model': 'gpt-6.2-sol', 'effort': 'xhigh'},
         }
         self.assertEqual(self.state['schema_version'], 2)
@@ -1136,7 +1136,7 @@ class ReviewTests(unittest.TestCase):
         run, state = r.initialize(args)
         expected = {
             'reviewer': {'model': 'claude-opus-5-6', 'effort': 'high'},
-            'coordinator': {'model': 'gpt-6.3-astra', 'effort': 'max'},
+            'coordinator': {'model': 'gpt-6.3-astra', 'effort': 'xhigh'},
             'researcher': {'model': 'gpt-6.3-astra', 'effort': 'high'},
         }
         self.assertEqual(state['agent_profile'], expected)
@@ -2220,7 +2220,7 @@ class ReviewTests(unittest.TestCase):
                     self.assertEqual(self.state['status'], 'blocked')
                     self.assertEqual(len(self.state['response_corrections']), 2)
                     self.assertEqual(len(self.state['fallback_history']), 1)
-                    self.assertIn('gpt-6.1-sol', prompts[2][0])
+                    self.assertIn('gpt-6.2-sol', prompts[2][0])
                     self.assertIn('PREVIOUS RESPONSE REJECTED', prompts[2][1])
         with patch.object(r, 'execute_process') as execute, \
                 patch.object(r, 'extract_response', side_effect=r.ReviewError('Unexpected model in Claude usage')):
