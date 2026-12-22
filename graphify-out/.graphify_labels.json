@@ -6,7 +6,7 @@
   "4": "viewer.js",
   "5": "ReviewError",
   "6": "archive-plan.cjs",
-  "7": "agent_provider",
+  "7": "digest",
   "8": "on-merge-sync.cjs",
   "9": "render",
   "10": "reconcile-merges.cjs",
@@ -17,9 +17,10 @@
   "15": "routing.js",
   "16": "create_trial.py",
   "17": "ref_node_fs",
-  "18": "common.cjs",
+  "18": "ref_node_path",
   "19": "serve-graph.cjs",
   "20": "delivery_evidence",
   "21": "check.cjs",
-  "22": "refresh-issue-state.cjs"
+  "22": "common.cjs",
+  "23": "accept"
 }
