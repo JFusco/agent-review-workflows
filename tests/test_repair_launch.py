@@ -276,3 +276,119 @@ class RepairLaunchTests(MechanicsFixture, unittest.TestCase):
         after = r.read_json(self.run / 'state.json')
         self.assertEqual((after['stage'], after['status'], after['round']), ('repair', 'interrupted', 0))
         self.command('recover-startup', failed=True)
+
+
+class WriterFallbackTests(MechanicsFixture, unittest.TestCase):
+    command = RepairLaunchTests.command
+    backup = {'provider': 'claude', 'model': 'claude-opus-5-6', 'effort': 'high'}
+
+    def setUp(self):
+        super().setUp()
+        self.codex = self.root / 'codex-fixture'
+        self.claude = self.root / 'claude-fixture'
+        self.reject()
+        self.state.update(codex_binary=str(self.codex), claude_binary=str(self.claude))
+        self.use_passing_check()
+        self.to_repair()
+        self.claude.write_text(
+            '#!' + sys.executable + '\nimport json, sys, uuid\nfrom pathlib import Path\n'
+            'if sys.argv[1]=="auth": print(json.dumps({"loggedIn":True})); sys.exit(0)\n'
+            'sys.stdin.read()\np=Path("calculator.py")\n'
+            'p.write_text(p.read_text().replace("(len(values) + 1)", "len(values)"))\n'
+            'print(json.dumps({"session_id":str(uuid.uuid4()),"modelUsage":{"claude-opus-5-6":{}},'
+            '"structured_output":' + repr(self.repair_response()) + '}))\n')
+        self.claude.chmod(0o700)
+
+    def reject(self, extra='', message='Error: rate limit exceeded'):
+        self.codex.write_text('#!' + sys.executable + '\nimport sys\nfrom pathlib import Path\n'
+                              'sys.stdin.read()\n' + extra + '\nprint(' + repr(message) + ', file=sys.stderr)\nsys.exit(1)\n')
+        self.codex.chmod(0o700)
+
+    def test_capacity_switch_records_receipts_and_one_scoped_repair(self):
+        for view in (self.state, r.read_json(self.run / 'original.json'), r.packet(self.state),
+                     r.status_payload(self.run, self.state)):
+            self.assertEqual(view['agent_fallbacks']['implementer'], [self.backup])
+        self.assertIn('Fallback implementer', self.command('step'))
+        saved = r.read_json(self.run / 'state.json')
+        self.assertEqual((saved['stage'], saved['status'], saved['round']), ('recheck', 'ready', 1))
+        self.assertEqual(saved['handoff_revision'], self.state['handoff_revision'] + 1)
+        self.assertTrue(r.checks_pass(saved))
+        event, = saved['fallback_history']
+        self.assertEqual((event['stage'], event['from'], event['to']),
+                         ('repair', r.agent_candidate(self.state, 'sol'), self.backup))
+        self.assertEqual(event['startup_evidence']['receipts']['stdout.log'], r.digest(b''))
+        self.assertEqual(saved['ledger'][-1]['agent']['observed']['model'], self.backup['model'])
+        self.assertIn('Fallback at repair', (self.run / 'handoff.md').read_text())
+        call = self.run / 'calls/002-repair'
+        self.assertEqual(r.read_json(call / 'agent.json'), self.backup)
+        argv = r.read_json(call / 'invocation.json')['argv']
+        self.assertNotIn('--resume', argv)
+        self.assertEqual(argv[argv.index('--tools') + 1], 'Read,Glob,Grep,Edit,Write')
+        self.assertEqual(argv[argv.index('--effort') + 1], 'high')
+        settings = json.loads(argv[argv.index('--settings') + 1])
+        self.assertEqual(settings['permissions']['allow'], [f'Edit(/{self.project}/{p})' for p in saved['scope']])
+        self.assertIn('The helper runs the locked checks', (call / 'prompt.txt').read_text())
+        review = r.cli_argv(saved, self.run)
+        self.assertNotIn('--resume', review)
+        self.assertEqual(review[review.index('--tools') + 1], 'Read,Glob,Grep')
+        self.assertEqual([e['stage'] for e in saved['ledger']], ['review', 'adjudicate', 'repair'])
+
+    def test_ambiguous_exit_drift_and_guarded_launch_never_switch(self):
+        for extra, message, flags in (
+                ('print(\'{"type":"thread.started"}\')', 'rate limit exceeded', []),
+                ('', 'permission denied: rate limit exceeded', []),
+                ('', 'rate limit exceeded after edits', []),
+                ('Path(sys.argv[sys.argv.index("--output-last-message")+1]).write_text("{}")', 'rate_limit', []),
+                ('', 'rate_limit', ['--codex-repair-only']),
+                (f'Path({str(self.project / "calculator.py")!r}).write_text("partial")', 'rate_limit', [])):
+            with self.subTest(extra=extra, message=message, flags=flags):
+                r.save(self.run, self.state)
+                self.reject(extra, message)
+                with patch.object(r, 'assert_claude_auth') as auth:
+                    self.command('step', *flags, failed=True)
+                auth.assert_not_called()
+                saved = r.read_json(self.run / 'state.json')
+                self.assertEqual((saved['status'], saved['fallback_history']), ('interrupted', []))
+
+    def test_backup_revalidates_evidence_after_auth_pause_and_never_replays(self):
+        with patch.object(r, 'assert_claude_auth', side_effect=r.ReviewError('login unavailable')):
+            self.command('step', failed=True)
+        saved = r.read_json(self.run / 'state.json')
+        self.assertEqual((saved['status'], saved['agent_selections']), ('ready', {'sol': 1}))
+        failed = self.run / 'calls/001-repair/stderr.log'
+        original = failed.read_bytes()
+        failed.write_text('Error: usage limit reached\n')
+        with patch.object(r, 'execute_process') as execute:
+            self.command('step', failed=True)
+        execute.assert_not_called()
+        failed.write_bytes(original)
+        with patch.object(r, 'execute_process', side_effect=r.ProviderCallError('quota exceeded')) as execute:
+            self.command('step', failed=True)
+            # An ordinary step on a non-ready run returns status without dispatch.
+            self.assertEqual(json.loads(self.command('step'))['status'], 'interrupted')
+        execute.assert_called_once()
+        self.assertEqual(r.read_json(self.run / 'state.json')['status'], 'interrupted')
+
+    def test_only_a_standalone_capacity_error_qualifies(self):
+        call = self.run / 'calls'
+        (call / 'stderr.log').touch()
+        for event, expected in [
+                ({'type': 'error', 'message': 'model_not_found'}, True),
+                ({'type': 'turn.failed', 'message': 'quota exceeded'}, False),
+                ({'type': 'error', 'message': 'rate_limit', 'thread_id': 'active'}, False),
+                ({'type': 'error', 'message': 'permission denied'}, False)]:
+            (call / 'stdout.log').write_text(json.dumps(event))
+            self.assertEqual(r.writer_capacity_rejection(call), expected)
+
+    def test_writer_backup_opt_out_and_primary_routing(self):
+        for reviewer, writer, settings in (('claude', 'gpt-6.2-sol', {'fallbacks': []}),
+                                           ('codex', 'gpt-6.2-sol', {}), ('claude', 'claude-opus-5-5', {})):
+            self.args.reviewer_provider = reviewer
+            self.args.implementer_model = writer
+            r.RUNTIME_CONFIG.write_text(r.dumps({'skills': {'review-implementation': {'implementer': settings}}}))
+            _, state = r.initialize(self.args)
+            self.assertEqual(state['agent_fallbacks']['implementer'], [])
+        for candidates in ([self.backup, self.backup], [{**self.backup, 'model': 'gpt-other'}],
+                           [{**self.backup, 'effort': 'ultra'}], [{**self.backup, 'provider': 'codex'}]):
+            with self.assertRaises(r.ReviewError):
+                r.validate_fallbacks('implementer', candidates)

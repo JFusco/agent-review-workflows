@@ -12,6 +12,9 @@ the [Astra 6.3 upgrade](../journal/2026-12-12-astra-63.md).
 The [Opus 5.6 update](../journal/2026-12-21-opus-56-reviewer.md) sets Opus 5.6
 High as the default independent reviewer. Sol 6.2 XHigh remains the default
 writer from the [previous model refresh](../journal/2026-11-19-review-model-profiles.md).
+The default implementation profile also freezes Opus 5.6 High as a
+[backup before repair begins](../journal/2026-12-22-opus-repair-fallback.md).
+The helper never replays a writer that might have started work.
 Fable 5.2 High remains a per-run reviewer choice.
 
 New runs freeze provider routing in `agent_providers`. The independent reviewer defaults to Claude and can use Codex from its first call.

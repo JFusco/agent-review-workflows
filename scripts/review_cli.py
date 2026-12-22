@@ -38,7 +38,7 @@ ROLE_PROVIDERS = {'reviewer': 'claude', 'coordinator': 'codex', 'implementer': '
 DEFAULT_FALLBACKS = {
     'reviewer': [{'provider': 'codex', 'model': 'gpt-6.3-astra', 'effort': 'high'}],
     'coordinator': [{'provider': 'codex', 'model': 'gpt-6.2-sol', 'effort': 'xhigh'}],
-    'implementer': [],
+    'implementer': [{'provider': 'claude', 'model': 'claude-opus-5-6', 'effort': 'high'}],
     'researcher': [{'provider': 'codex', 'model': 'gpt-6.2-sol', 'effort': 'xhigh'}],
 }
 ROLE_LABELS = {
@@ -106,7 +106,7 @@ class DerivedViewError(ReviewError):
 
 
 class ProviderCallError(ReviewError):
-    """A classified provider capacity failure, eligible only for read-only fallback."""
+    """A capacity failure. Repair additionally requires proof of a pre-session rejection."""
 
 
 class HandoffResponseError(ReviewError):
@@ -177,14 +177,14 @@ def reviewer_provider(settings):
 def validate_fallbacks(role_name, candidates, *, new_run=False):
     if not isinstance(candidates, list) or len(candidates) > 2:
         raise ReviewError('fallbacks must be a list of at most two candidates.')
-    if role_name == 'implementer' and candidates:
-        raise ReviewError('Implementation writers cannot automatically fall back; reconcile interrupted repairs.')
+    if role_name == 'implementer' and len(candidates) > 1:
+        raise ReviewError('A repair permits at most one backup writer.')
     seen = set()
     for candidate in candidates:
         if not isinstance(candidate, dict) or set(candidate) != {'provider', 'model', 'effort'}:
             raise ReviewError('Each fallback must define exactly provider, model, and effort.')
         provider = candidate['provider']
-        if provider not in ('claude', 'codex') or (role_name != 'reviewer' and provider != 'codex'):
+        if provider not in ('claude', 'codex') or (role_name in ('coordinator', 'researcher') and provider != 'codex'):
             raise ReviewError('Fallback provider must preserve the role provider boundary.')
         if new_run and role_name == 'reviewer':
             reviewer_provider(candidate)
@@ -192,6 +192,8 @@ def validate_fallbacks(role_name, candidates, *, new_run=False):
             validate_setting(role_name, field, candidate[field], 'fallback', provider)
         if role_name == 'researcher' and candidate['model'].startswith('claude-'):
             raise ReviewError('Researcher fallback requires a Codex model.')
+        if role_name == 'implementer' and (provider != 'claude' or not candidate['model'].startswith('claude-')):
+            raise ReviewError('A repair fallback requires a specific Claude model and provider.')
         identity = tuple(candidate[k] for k in ('provider', 'model', 'effort'))
         if identity in seen:
             raise ReviewError('Duplicate fallback candidate.')
@@ -2324,14 +2326,38 @@ def guard_codex_repair(run, state, external_coordinator=False):
         raise ReviewError('Codex repair-only step requires complete current checks; run checks in the sandbox.')
 
 
-def recover_startup(run, state):
-    """Rearm only an unchanged, stopped, recognized startup failure; never uncertain writes."""
-    if state['status'] != 'interrupted':
-        raise ReviewError('Startup recovery requires an interrupted repair.')
+def writer_capacity_rejection(call):
+    """Accept a single pre-session rejection, never capacity text in an active turn."""
+    if (call / 'launch-boundary.json').exists():
+        return False
+    stdout = (call / 'stdout.log').read_text()
+    message = (call / 'stderr.log').read_text().removesuffix('\n')
+    if stdout:
+        if message:
+            return False
+        event = read_json(call / 'stdout.log')
+        if (not isinstance(event, dict) or set(event) != {'type', 'message'} or
+                event['type'] != 'error' or not isinstance(event['message'], str)):
+            return False
+        message = event['message']
+    return bool(re.fullmatch(
+        r'(?:Error: )?(?:rate_limit(?:_exceeded)?|rate limit exceeded|usage limit reached|'
+        r'quota exceeded|model_not_found|model [\w.-]+ (?:is not available|not found)|overloaded_error)\.?',
+        message, re.IGNORECASE))
+
+
+def writer_startup_evidence(run, state, *, capacity=False):
+    """Verify a stopped, unchanged first repair before any new writer can be selected."""
     candidate = copy.deepcopy(state)
     candidate['status'] = 'ready'
     guard_codex_repair(run, candidate)
     assert_fresh(state)
+    if capacity:
+        original = read_json(run / 'original.json')
+        if (original.get('schema_version') != 3 or not state.get('claude_binary') or
+                any(original.get(key) != state.get(key) for key in
+                    ('agent_profile', 'agent_providers', 'agent_fallbacks'))):
+            raise ReviewError('Repair fallback requires the original frozen writer and backup.')
     if not isinstance(state.get('last_call'), str):
         raise ReviewError('Startup recovery requires an original call identity.')
     call = Path(state['last_call'])
@@ -2359,7 +2385,12 @@ def recover_startup(run, state):
             not isinstance(started, dict) or set(started) != {'pid', 'process_group'} or
             not isinstance(read_json(call / 'agent.json'), dict) or
             type(process.get('exit_code')) is not int or process['exit_code'] == 0 or
-            process.get('interruption') is not None or not codex_startup_failure(call)):
+            process.get('interruption') is not None):
+        raise ReviewError('Call is not a recognized startup-only failure; inspect and reconcile uncertain writes.')
+    if capacity:
+        if process['exit_code'] != 1 or not writer_capacity_rejection(call):
+            raise ReviewError('No proven pre-session capacity rejection. Inspect and reconcile uncertain writes.')
+    elif not codex_startup_failure(call):
         raise ReviewError('Call is not a recognized startup-only failure; inspect and reconcile uncertain writes.')
     group = started.get('process_group')
     if type(group) is not int or group <= 1 or group != started.get('pid') or group_alive(group):
@@ -2370,10 +2401,18 @@ def recover_startup(run, state):
             read_json(call / 'provider-schema.json') != provider_schema(state)):
         raise ReviewError('Startup recovery call differs from the pinned writer and repair contract.')
     validate_transport(prompt(state) + '\nProject source is at: ' + state['project'] + '\n', call)
-    event = {'call': str(call), 'target_fingerprint': state['target_fingerprint'],
-             'handoff_revision': state['handoff_revision'], 'inventory_sha256': digest(state['inventory']),
-             'repair_lock_sha256': digest(state['ledger'][-1]['repair_lock']),
-             'receipts': {name: digest((call / name).read_bytes()) for name in names}}
+    return {'call': str(call), 'target_fingerprint': state['target_fingerprint'],
+            'handoff_revision': state['handoff_revision'], 'inventory_sha256': digest(state['inventory']),
+            'repair_lock_sha256': digest(state['ledger'][-1]['repair_lock']),
+            'receipts': {name: digest((call / name).read_bytes()) for name in names}}
+
+
+def recover_startup(run, state):
+    """Rearm only an unchanged, stopped, recognized startup failure; never uncertain writes."""
+    if state['status'] != 'interrupted':
+        raise ReviewError('Startup recovery requires an interrupted repair.')
+    event = writer_startup_evidence(run, state)
+    call = Path(event['call'])
     event_path = run / ('startup-recovery-' + call.name + '.json')
     if event_path.resolve() != event_path:
         raise ReviewError('Startup recovery receipt must not use a symlink.')
@@ -2385,6 +2424,22 @@ def recover_startup(run, state):
     state.setdefault('startup_recoveries', []).append(event)
     state.update(status='ready', error=None)
     save(run, state)
+
+
+def validate_writer_switch(run, state):
+    # A failed Claude login can leave the selected writer ready across invocations.
+    # Reconstruct the exact pre-switch packet and revalidate its receipts before writing.
+    primary = copy.deepcopy(state)
+    primary['agent_selections'].pop('sol')
+    if not primary.get('fallback_history'):
+        raise ReviewError('Missing repair fallback history.')
+    event = primary['fallback_history'].pop()
+    proof = writer_startup_evidence(run, primary, capacity=True)
+    if (not isinstance(event, dict) or event.get('stage') != 'repair' or
+            event.get('handoff_revision') != state['handoff_revision'] or
+            event.get('from') != agent_candidate(primary, 'sol') or event.get('to') != agent_candidate(state, 'sol') or
+            event.get('call_dir') != proof['call'] or event.get('startup_evidence') != proof):
+        raise ReviewError('Repair fallback differs from the verified startup evidence.')
 
 
 def advance(run, state, external_coordinator=False, reviewer_only=False, codex_read_only=False,
@@ -2449,6 +2504,8 @@ def advance(run, state, external_coordinator=False, reviewer_only=False, codex_r
             raise ReviewError('Fallback selected a Codex reviewer; resume in the sandbox, not the host context.')
         if agent_provider(state) == 'claude':
             assert_claude_auth(state)
+        if state['stage'] == 'repair' and state.get('agent_selections', {}).get('sol'):
+            validate_writer_switch(run, state)
         call_dir = run / 'calls' / f'{len(list((run / "calls").glob("*"))) + 1:03d}-{state["stage"]}'
         call_dir.mkdir(parents=True)
         state['status'] = 'running'
@@ -2494,6 +2551,9 @@ def advance(run, state, external_coordinator=False, reviewer_only=False, codex_r
                     'agent': agent_candidate(state, role(state)), 'reason': str(exc), 'call_dir': str(call_dir)})
             save(run, state)
             render(run, state)
+            if (state['stage'] == 'repair' and not codex_repair_only and isinstance(exc, ProviderCallError)
+                    and select_fallback(run, state, call_dir, str(exc))):
+                continue
             if state['stage'] != 'repair' and not (codex_read_only or codex_research_only):
                 if isinstance(exc, ContractResponseError) and request_correction(run, state, call_dir, str(exc)):
                     continue
@@ -2530,8 +2590,14 @@ def request_correction(run, state, call_dir, reason):
 
 
 def select_fallback(run, state, call_dir, reason):
+    proof = None
     if state['stage'] == 'repair':
-        raise ReviewError('Interrupted writers require reconciliation, never fallback.')
+        if (not ACTIVE_LOCK or state['status'] != 'interrupted' or not local_finalization(state) or
+                agent_provider(state) != 'codex' or not state.get('agent_fallbacks', {}).get('implementer')):
+            return False
+        proof = writer_startup_evidence(run, state, capacity=True)
+        if proof['call'] != str(call_dir):
+            raise ReviewError('Unexpected repair fallback call.')
     started = call_dir / 'started.json'
     if started.exists() and group_alive(read_json(started)['process_group']):
         raise ReviewError('Previous agent process group is still active; inspect before fallback.')
@@ -2551,6 +2617,8 @@ def select_fallback(run, state, call_dir, reason):
     event = {'stage': state['stage'], 'handoff_revision': state['handoff_revision'],
              'from': old, 'to': selected, 'reason': reason, 'call_dir': str(call_dir),
              'previous_session': state['sessions'].pop(who, None)}
+    if proof is not None:
+        event['startup_evidence'] = proof
     state.setdefault('fallback_history', []).append(event)
     state.update(status='ready', error=None)
     save(run, state)
@@ -2645,6 +2713,13 @@ def initialize(args):
     configured = runtime_config.get('skills', {}).get(MODE_TO_SKILL[args.mode], {})
     agent_fallbacks = {name: validate_fallbacks(name, configured.get(name, {}).get('fallbacks', DEFAULT_FALLBACKS[name]))
                        for name in agent_profile}
+    if 'implementer' in agent_profile:
+        # Keep explicit Claude writers and Codex-only installations on their original routes.
+        if agent_providers['implementer'] == 'claude':
+            agent_fallbacks['implementer'] = []
+        elif ('fallbacks' not in configured.get('implementer', {}) and agent_providers['reviewer'] == 'codex' and
+              not any(c['provider'] == 'claude' for c in agent_fallbacks['reviewer'])):
+            agent_fallbacks['implementer'] = []
     for name, candidates in agent_fallbacks.items():
         primary = {'provider': agent_providers[name], **agent_profile[name]}
         agent_fallbacks[name] = [candidate for candidate in candidates if candidate != primary]

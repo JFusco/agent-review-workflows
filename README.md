@@ -9,14 +9,16 @@ Agent Review Workflows provides six installable agent skills for evidence-backed
 - `review-delivery`: assesses an explicit GitHub PR against a terminal review run, its issue, and required checks without changing them.
 - `review-suite-eval`: compares the evidence and observable cost of two existing review runs without changing them.
 
-New runs use these defaults unless an installation profile or a start flag overrides them. The helper records each [fallback](references/cli.md#recorded-model-fallback) and keeps the role’s permissions unchanged.
+New runs use these defaults unless an installation profile or a start flag overrides them. The helper records each [fallback](references/cli.md#recorded-model-fallback) and preserves the role's authorized scope.
 
 | Role | Primary | Fallback |
 | --- | --- | --- |
 | Plan research | Astra 6.3 High | Sol 6.2 XHigh |
 | Independent review and recheck | Opus 5.6 High | Astra 6.3 High |
 | Coordination | Astra 6.3 XHigh | Sol 6.2 XHigh |
-| Implementation repair | Sol 6.2 XHigh | None |
+| Implementation repair | Sol 6.2 XHigh | Opus 5.6 High, before work starts only |
+
+A [repair fallback](references/cli.md#repair-fallback) requires proof that Codex rejected the request for capacity before a session started. Opus gets the same approved files and findings in a fresh writer session. An interrupted or uncertain repair still requires reconciliation.
 
 Invoke a skill in Codex by name. Finishing ordinary work does not launch a cycle. Plan review always stops before application implementation.
 
