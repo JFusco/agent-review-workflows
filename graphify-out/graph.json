@@ -9886,7 +9886,7 @@
       "context": "call",
       "confidence": "EXTRACTED",
       "source_file": "scripts/review_cli.py",
-      "source_location": "L194",
+      "source_location": "L192",
       "weight": 1.0,
       "_origin": "ast",
       "source": "scripts_review_cli_validate_fallbacks",
@@ -9922,7 +9922,7 @@
       "context": "call",
       "confidence": "EXTRACTED",
       "source_file": "scripts/review_cli.py",
-      "source_location": "L192",
+      "source_location": "L190",
       "weight": 1.0,
       "_origin": "ast",
       "source": "scripts_review_cli_validate_fallbacks",
@@ -23229,5 +23229,5 @@
     }
   ],
   "hyperedges": [],
-  "built_at_commit": "1cb91ac9e9430b342224b0eafc922c3decabc259"
+  "built_at_commit": "e74da3f73474ee4ac26af65351357360aea0f9d4"
 }
