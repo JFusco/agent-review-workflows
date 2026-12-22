@@ -1,7 +1,8 @@
 ---
 topics: [review-agent-profiles, writer-startup-recovery]
 plans: [2026-12-22-add-a-pre-work-opus-repair-fallback-542ebb9895.md]
-issues: ['https://github.com/JFusco/agent-review-workflows/issues/142']
+issues: ['https://github.com/jfusco/agent-review-workflows/issues/142']
+issue: 'https://github.com/jfusco/agent-review-workflows/issues/142'
 ---
 # Opus backup for a rejected Sol launch
 
