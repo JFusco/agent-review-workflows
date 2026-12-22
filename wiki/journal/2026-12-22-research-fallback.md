@@ -1,7 +1,8 @@
 ---
 topics: [review-agent-profiles, plan-review-protocol]
 plans: [2026-12-22-add-a-plan-research-fallback-and-tune-coordination-c82cae40e6.md]
-issues: ['https://github.com/JFusco/agent-review-workflows/issues/138']
+issues: ['https://github.com/jfusco/agent-review-workflows/issues/138']
+issue: 'https://github.com/jfusco/agent-review-workflows/issues/138'
 ---
 # Plan research fallback and coordinator effort
 
