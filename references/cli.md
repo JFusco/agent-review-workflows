@@ -8,7 +8,7 @@ Review packets ask each role to act as a pragmatic, minimalist senior software a
 
 ## Agent profiles
 
-The ignored installation-local `runtime.local.json` may contain partial profiles under `skills.review-plan`, `skills.review-implementation`, and `skills.review-diff`. All modes support `reviewer` (Claude by default) and `coordinator` (Codex); implementation adds `implementer` (Codex by default), and new plan runs add `researcher` (Codex). Research procedure and permissions are defined in [required research](research.md). Each role accepts `model`, `effort`, and an optional ordered `fallbacks` list. The reviewer also accepts `provider` (`claude` or `codex`). Coordination and research use Codex. New implementer profiles route `claude-` model IDs to Claude and other IDs to Codex; the resolved provider is frozen with the profile. Reviewer fallbacks may use Claude or Codex. Coordinator and researcher fallbacks must use Codex. Implementation writers do not fall back.
+The ignored installation-local `runtime.local.json` may contain partial profiles under `skills.review-plan`, `skills.review-implementation`, and `skills.review-diff`. All modes support `reviewer` (Claude by default) and `coordinator` (Codex); implementation adds `implementer` (Codex by default), and new plan runs add `researcher` (Codex). Research procedure and permissions are defined in [required research](research.md). Each role accepts `model`, `effort`, and an optional ordered `fallbacks` list. The reviewer also accepts `provider` (`claude` or `codex`). Coordination and research use Codex. New implementer profiles route `claude-` model IDs to Claude and other IDs to Codex; the resolved provider is frozen with the profile. Reviewer fallbacks may use Claude or Codex. Coordinator and researcher fallbacks must use Codex. Implementation has a separate [repair fallback](#repair-fallback) rule.
 
 ```json
 {
@@ -49,7 +49,7 @@ The `agent_providers` snapshot freezes provider routing in state and the origina
 
 New runs default to a 1800-second (30-minute) timeout for each model call and configured check. `start --timeout SECONDS` overrides it from 1 to 14400 seconds. `retry RUN --timeout SECONDS` resets a blocked read-only stage and sets the run's per-call timeout for all later model calls and checks, within the same bounds, recording the change in `handoff.md`. Each fallback call gets the same timeout; the finite candidate list bounds total attempts. Existing runs keep their saved timeout and candidates; runs predating this feature have no fallback candidates. Contract correction applies to every current-protocol run and uses only its frozen candidates. Start a new run to use the new defaults; never edit saved state to retrofit them.
 
-The built-in read-only fallbacks are Codex Astra 6.3 / `high` for the reviewer and Codex Sol 6.2 / `xhigh` for both the coordinator and plan researcher. Fallback selections persist for the role through later stages and recovery. Capacity failures, timeouts, and incomplete `max_output_tokens` responses are eligible. A read-only response rejected by the stage contract is re-dispatched once per selected candidate with the rejection reason appended to the prompt; a second rejection selects the next candidate or blocks. `retry` repeats the latest rejection reason for that stage and revision from the separate rejection history, without replenishing the automatic correction budget. See [research recovery](research.md#acceptance-reuse-and-recovery) for saved-run compatibility. Other extraction errors, such as an unexpected model or session, never trigger correction. The writer retains its frozen primary configuration and never automatically retries. Review and coordination always use independent sessions, including when they select the same model.
+The built-in read-only fallbacks are Codex Astra 6.3 / `high` for the reviewer and Codex Sol 6.2 / `xhigh` for both the coordinator and plan researcher. Fallback selections persist for the role through later stages and recovery. Capacity failures, timeouts, and incomplete `max_output_tokens` responses are eligible. A read-only response rejected by the stage contract is re-dispatched once per selected candidate with the rejection reason appended to the prompt; a second rejection selects the next candidate or blocks. `retry` repeats the latest rejection reason for that stage and revision from the separate rejection history, without replenishing the automatic correction budget. See [research recovery](research.md#acceptance-reuse-and-recovery) for saved-run compatibility. Other extraction errors, such as an unexpected model or session, never trigger correction. The read-only retry rules never apply to repairs. Review and coordination always use independent sessions, including when they select the same model.
 
 Override a role's ordered fallback list in `runtime.local.json`, for example:
 
@@ -69,9 +69,9 @@ Override a role's ordered fallback list in `runtime.local.json`, for example:
 }
 ```
 
-Each list permits at most two distinct candidates with exactly `provider`, `model`, and `effort`. Effort is validated against the candidate provider. An empty list disables fallback; an exact duplicate of the primary is omitted at start. The example disables research fallback. Researcher candidates must use Codex and cannot specify a `claude-` model. Nonempty writer fallback lists are rejected. Start model/effort overrides affect the primary only.
+Each read-only list permits at most two distinct candidates with exactly `provider`, `model`, and `effort`. Effort is validated against the candidate provider. An empty list disables fallback; an exact duplicate of the primary is omitted at start. The example disables research fallback. Researcher candidates must use Codex and cannot specify a `claude-` model. Start model/effort overrides affect the primary only.
 
-A model-call timeout, explicit provider errors identifying unavailable models, rate/usage/quota/token/credit exhaustion, context exhaustion, overload, or an incomplete `max_output_tokens` response can advance the list, as can a contract rejection that persists after its one corrective re-prompt. Check failures and state preconditions, such as finalization without passing checks, never select models. Unknown errors, login/permission failures, extraction identity errors, stale targets, and manual interruption stop normally. Exhaustion blocks visibly. A repair timeout remains `interrupted`: inspect partial writes and reconcile rather than launching another writer.
+For read-only stages, a model-call timeout, explicit provider errors identifying unavailable models, rate/usage/quota/token/credit exhaustion, context exhaustion, overload, or an incomplete `max_output_tokens` response can advance the list, as can a contract rejection that persists after its one corrective re-prompt. Check failures and state preconditions, such as finalization without passing checks, never select models. Unknown errors, login/permission failures, extraction identity errors, stale targets, and manual interruption stop normally. Exhaustion blocks visibly. A repair timeout remains `interrupted`: inspect partial writes and reconcile rather than launching another writer.
 
 Before switching, the helper verifies the target and that the previous process group has stopped. Each attempt retains its invocation, process output, and requested `agent.json`. The fallback event records the failed call, reason, old/new provider-model-effort, revision, and retired session. The new model starts a fresh session with the canonical packet, findings, ledger, and current checks. No finding, revision, or target identity changes merely because a fallback was selected. CLI output, status, packets, and `handoff.md` expose selections and history; accepted artifacts retain actual requested settings and separately observed provider evidence. Fixtures do not prove model availability or provider execution.
 
@@ -122,7 +122,7 @@ PYTHON HELPER status /path/to/run
 PYTHON HELPER rerun-checks /path/to/run
 ```
 
-The helper serializes the protocol and launches the selected roles through the CLIs. Inspect `handoff.md`, `final.md`, `artifacts/`, and `calls/` within the run. `step` runs at most one provider stage plus an eligible version-3 local completion tail. Stop at `complete`, `reported`, `unresolved`, `needs_user`, or a reported blocker. Only the frozen, recorded read-only fallback policy can select another model within the same stage. No recursive agent delegation or publication occurs.
+The helper serializes the protocol and launches the selected roles through the CLIs. Inspect `handoff.md`, `final.md`, `artifacts/`, and `calls/` within the run. `step` runs at most one provider stage plus an eligible version-3 local completion tail. Stop at `complete`, `reported`, `unresolved`, `needs_user`, or a reported blocker. Only the helper may switch models using the frozen [read-only](#recorded-model-fallback) or [repair](#repair-fallback) policy. No recursive agent delegation or publication occurs.
 
 ### Claude login visibility in a sandbox
 
@@ -217,6 +217,31 @@ If launcher approval is denied or startup still fails, preserve the new receipt
 and stop; never substitute unrestricted host `run`/`step` or change global
 permissions. This recovery path does not itself repair nested app-server startup.
 Requested flags and fixture tests are not live-provider permission attestation.
+
+### Repair fallback
+
+New implementation runs with the default Sol writer freeze one Claude Opus 5.6
+High backup. A Claude primary has no backup. A Codex-only reviewer and writer
+retain Codex-only routing unless a Claude backup is explicitly configured.
+Set `skills.review-implementation.implementer.fallbacks` in `runtime.local.json`
+to `[]` to opt out or specify one candidate with provider `claude`, a
+`claude-` model ID and a supported effort. Old runs retain their saved lists.
+
+Only ordinary `run` or `step` can switch writers. A first locked schema-3 Codex
+repair must exit with code 1 and a single recognized capacity error before a
+session starts. The helper accepts a standalone diagnostic on stderr or a
+single JSON error on stdout. Session or turn events, extra output, timeouts,
+permission failures, a nonempty response and any target drift prevent the
+switch. The guarded launch below always makes one attempt.
+
+The helper verifies the original profile, stopped process group, invocation,
+transport, current checks, inventory and repair lock. It records the failed
+call and receipt hashes in `fallback_history` before Claude authentication.
+If login is unavailable, restore it in the authorized context and resume the
+ready stage. The helper revalidates the evidence before dispatch. Claude starts
+fresh with literal edit rules for the approved files and no shell. The helper
+runs the locked checks and requires a separate independent recheck. An
+interrupted backup has no further candidate and requires reconciliation.
 
 ### Repair startup recovery and guarded writer launch
 
@@ -372,7 +397,7 @@ For a Claude stage with a sandbox-hidden login, follow [Claude login visibility 
 
 For a Codex startup failure, follow [Codex launch recovery](#codex-launch-recovery); an approved host `step RUN --codex-read-only` is one selected attempt and leaves any local tail ready. A ready schema-3 plan researcher uses the [research-only guard](#research-startup-recovery-and-guarded-researcher-launch). A ready locked implementation repair may instead use the explicit [repair-only guard](#repair-startup-recovery-and-guarded-writer-launch), which defers post-repair checks as well.
 
-An ordinary step may exhaust its frozen fallback candidates for that same read-only stage. Stop after the step and report the attempted stage, resulting status, blocker if any, and `handoff.md`. A ready next provider stage requires another invocation. An ordinary `step` completes an eligible version-3 local tail; guarded host steps defer it to sandbox continuation. A repair-only acceptance leaves recheck blocked until sandboxed checks run. A step starting at local finalization dispatches no provider. Non-ready states, including external-coordinator waits, use [Recovery](#recovery) or the existing [external submission procedure](#run-and-interact); the handoff skill performs neither automatically. If output is lost, read `status` without replaying `step`. The existing `run` command and full review skills continue to support complete cycles.
+An ordinary step may exhaust its frozen candidates for a read-only stage or use the [pre-session repair fallback](#repair-fallback). Stop after the step and report the attempted stage, resulting status, blocker if any, and `handoff.md`. A ready next provider stage requires another invocation. An ordinary `step` completes an eligible version-3 local tail; guarded host steps defer it to sandbox continuation. A repair-only acceptance leaves recheck blocked until sandboxed checks run. A step starting at local finalization dispatches no provider. Non-ready states, including external-coordinator waits, use [Recovery](#recovery) or the existing [external submission procedure](#run-and-interact); the handoff skill performs neither automatically. If output is lost, read `status` without replaying `step`. The existing `run` command and full review skills continue to support complete cycles.
 
 ## Recovery
 

@@ -8,6 +8,14 @@ call/transport, no response and a stopped owned group. A CLI-created empty regul
 and records recovery without consuming an actual repair pass. Generic failures,
 partial writes and interrupted model work still use reconciliation.
 
+[Issue #142](https://github.com/JFusco/agent-review-workflows/issues/142)
+separates a verified capacity rejection before session creation from a repair
+that may have started. Only ordinary sandbox dispatch can make the
+[recorded switch to Opus](../journal/2026-12-22-opus-repair-fallback.md).
+It reuses the startup proof and checks the original frozen profiles before
+the backup receives the same repair lock. See the
+[repair fallback procedure](../../references/cli.md#repair-fallback).
+
 An explicitly approved `step --codex-repair-only` permits one first locked writer
 with the existing project-only command sandbox and denied execution-tool network.
 It retains all post-write scope guards. Acceptance saves the new target and one
