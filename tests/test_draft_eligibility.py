@@ -1,4 +1,5 @@
 """Local draft eligibility. Disposable checkouts, synthetic findings and receipts only."""
+import contextlib
 import copy
 import io
 import json
@@ -66,7 +67,9 @@ class DraftEligibilityTests(MechanicsFixture, unittest.TestCase):
         self.accept(checked)
         if final_rerun:
             r.rerun_checks(self.run, self.state)
-        r.finish_local(self.run, self.state)
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            r.finish_local(self.run, self.state)
+        self.completion_output = output.getvalue()
         self.assertEqual(self.state['status'], 'complete')
         if commit:
             self.head = self.commit_fixture('calculator.py')
@@ -97,6 +100,20 @@ class DraftEligibilityTests(MechanicsFixture, unittest.TestCase):
         if code:
             self.assertEqual(value['findings'], [])
         return value['findings']
+
+    def test_completion_cue_is_ephemeral_and_contains_no_finding_text(self):
+        self.complete()
+        self.assertEqual(self.completion_output.count('Private draft candidate'), 1)
+        self.assertNotIn('FIND-', self.completion_output)
+        self.assertNotIn('Private review evidence', self.completion_output)
+        self.assertNotIn('Private draft candidate', json.dumps(r.status_payload(self.run, self.state)))
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            r.finish_local(self.run, self.state)
+        self.assertEqual(output.getvalue(), '')
+
+    def test_unchanged_repair_does_not_prompt(self):
+        self.complete(change=False, commit=False)
+        self.assertNotIn('Private draft candidate', self.completion_output)
 
     def test_only_changed_rechecked_findings_and_no_private_fields(self):
         self.complete(extra=True)
