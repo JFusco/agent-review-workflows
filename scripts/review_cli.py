@@ -2166,6 +2166,14 @@ def finish_local(run, state):
     data.update(summary=completion_report(state), findings=copy.deepcopy(state['findings']), plan_markdown=None)
     accept(run, state, data, {'model': 'local-finalizer', 'effort': 'deterministic'})
 
+    # A one-time cue for the invoking conversation only. No artifact, status
+    # response, agent packet or resumed read can replay a submission request.
+    repair = next((e for e in state['ledger'] if e['stage'] == 'repair'), None)
+    if (state['status'] == 'complete' and repair and repair['target_before'] != repair['target_after']
+            and any(f['disposition'] == 'ACCEPTED' for f in state['findings'])):
+        print('Private draft candidate. Primary interactive chat only, follow the reviewed repair procedure '
+              'in references/cli.md before returning. No save, retry or sharing.', flush=True)
+
 
 def render(run, state):
     plan_v2 = collapsed_plan(state)

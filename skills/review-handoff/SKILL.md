@@ -15,4 +15,6 @@ Inspect `status RUN`. When ready and authorized, dispatch at most one provider s
 
 An ordinary step also completes an eligible version-3 local finalization tail. Guarded host steps defer any local tail; an accepted guarded repair also defers post-repair checks to sandbox continuation. Stop after the attempt and any ordinary local tail, even if another provider stage is ready. A `reported` diff run is terminal. The documented Claude auth preflight may continue with one guarded host reviewer step while the stage remains ready. For any other non-ready status or error, report it and link [Recovery](references/cli.md#recovery); do not retry, recover startup, reconcile, submit judgments, or decide for the user. If command output is incomplete, inspect `status RUN` without replaying the step.
 
+If local completion emits “Private draft candidate”, the primary interactive chat follows the [reviewed repair procedure](references/cli.md#reviewed-repair-procedure) before returning. This never starts another review stage.
+
 Return the attempted stage (or that none was dispatched), resulting status, any blocker, and the existing `handoff.md` link. Distinguish completion of one stage from completion of the review.

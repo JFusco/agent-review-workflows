@@ -38,3 +38,9 @@ that survived adjudication, changed during repair and passed independent recheck
 Only opaque references and evidence kinds leave the helper. Source inspection
 and successful checks cannot alone establish behavioral reproduction. The
 calling application owns any proposed text, user review and later reuse.
+
+On version 3 implementation completion, the local finalizer prints a single
+[reviewed repair cue](../../references/cli.md#reviewed-repair-procedure) for
+a changed repair with accepted findings and a successful recheck. Status reads
+do not repeat it. Only the invoking primary chat may propose a private draft,
+using the evidence and permissions required by its client.
