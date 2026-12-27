@@ -1,7 +1,8 @@
 ---
 topics: [review-delivery]
 plans: [2026-12-27-keep-a-reviewed-repair-visible-when-logs-are-redirected-113906b3a3.md]
-issues: ['https://github.com/JFusco/agent-review-workflows/issues/158']
+issues: ['https://github.com/jfusco/agent-review-workflows/issues/158']
+issue: 'https://github.com/jfusco/agent-review-workflows/issues/158'
 ---
 
 # Keep the primary chat aware of a reviewed repair
