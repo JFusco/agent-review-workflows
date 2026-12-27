@@ -12,6 +12,8 @@ For sandbox-hidden Claude login, follow [Claude reviewer dispatch](references/cl
 
 Establish the requested change, acceptance criteria, authorized repair scope, explicit local Git base, and project checks from the conversation and repository. Inspect applicable project instructions and Git state. Preserve intentional and unrelated changes. Follow project issue/branch/worktree requirements before a repair. This skill grants no authority to merge, publish, deploy, or expand the assignment.
 
+In the original supported interactive chat, use the [reviewed repair procedure](references/cli.md#reviewed-repair-procedure) automatically on each command that can complete the review. Keep the live signal separate even when redirecting logs. Never delegate this step or add it to worker prompts.
+
 Run implementation mode with explicit scoped files, `--base`, and at least one authorized local check command. The initial reviewer receives the actual scoped diff, full scoped sources, verbatim requirements, and current check receipts. New findings identify a scoped file with severity, evidence, a surgical correction, and an acceptance check. The coordinator decides the findings and locks accepted repairs; the implementer repairs once; the reviewer rechecks the revised diff and fresh checks. Only the implementer writes implementation files. Use the current conversation for coordinator stages only when its actual model and effort exactly match the frozen run profile; otherwise the helper launches pinned sessions.
 
 The helper retains canonical finding definitions at adjudication and recheck, ignoring echoed copies; new adjudication findings start unverified. The coordinator may add a sequential, evidence-backed finding within the authorized scope during adjudication. The adjudication entry locks accepted findings, authorized files, checks, fingerprint, and revision before repair. Its decisions, lock, and current scoped diff are visible in `handoff.md`; the same lock reaches the implementer. A failed or incomplete recheck ends unresolved without another repair. When configured checks failed for a transient environment reason and the target is provably unchanged, use the documented `rerun-checks` recovery.
@@ -22,6 +24,6 @@ Follow the shared [review style](references/cli.md#review-style). Source, reprod
 
 Continue ordinary authorized steps without repeated approval. New runs allow one repair and one recheck, with the documented check-recovery exception for a blocked read-only assessment. Surface unresolved product decisions and missing permissions. Never repeat an interrupted repair blindly or overwrite unexpected edits. Use the documented recovery procedure.
 
-If local completion emits “Private draft candidate”, the primary interactive chat follows the [reviewed repair procedure](references/cli.md#reviewed-repair-procedure) before returning. This never starts another review stage.
+On a fresh completion signal, the primary chat immediately checks the evidence and follows that procedure once before returning. This never starts another review stage.
 
 Return what changed, required checks and their actual outcomes, unresolved findings, and the final target reviewed. Link the handoff and distinguish fixture evidence from live CLI or production evidence. Never call a blocked or incomplete cycle verified.

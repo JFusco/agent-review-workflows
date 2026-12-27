@@ -16,6 +16,7 @@ import math
 import os
 from pathlib import Path
 import re
+import select
 import shlex
 import shutil
 import signal
@@ -1037,6 +1038,9 @@ def prompt(state, *, run=None):
                     'Run relevant local checks.',
                     'The helper runs the locked checks after this repair; do not claim check results you did not observe.')
             stage_text['repair'] += ' Follow the current repair_lock exactly.'
+            if local_finalization(state):
+                stage_text['recheck'] += (' Cite a passing CHECK receipt for a finding only when it exercises '
+                                          'the corrected behavior. Use source evidence alone if no check does.')
             for stage in ('adjudicate', 'recheck'):
                 stage_text[stage] += (' The helper retains saved definitions of existing findings; '
                                       'report repaired line moves in rationale.')
@@ -1919,6 +1923,7 @@ def accept(run, state, data, config, session=None, defer_repair_checks=False):
     verify_writes(state, after)
     stage = state['stage']
     previous_fingerprint = state['target_fingerprint']
+    previous_files = state['inventory']['files']
     state['inventory'] = after
     if session:
         state['sessions'][role(state)] = session
@@ -1950,6 +1955,15 @@ def accept(run, state, data, config, session=None, defer_repair_checks=False):
              'target_after': state['target_fingerprint'], 'finding_ids': [f['id'] for f in submitted_findings],
              'orphaned_artifacts': orphaned, 'handoff_revision': state['handoff_revision']}
     entry['finding_assessments'] = finding_assessments(submitted_findings)
+    if local_finalization(state) and stage == 'repair':
+        # Keep the measured change tied to its locked finding across guarded steps.
+        # Mode-only changes and edits confined to a companion file do not count.
+        entry['changed_finding_ids'] = [
+            item['id'] for item in submitted_findings
+            if item['disposition'] == 'ACCEPTED'
+            and (path := scoped_location_path(state, item['location'])) is not None
+            and previous_files.get(path, {}).get('sha256') != after['files'].get(path, {}).get('sha256')
+        ]
     if collapsed_implementation(state) and stage == 'adjudicate':
         lock = build_repair_lock(state, state['handoff_revision'] + 1)
         if lock is not None:
@@ -2025,7 +2039,7 @@ def accept(run, state, data, config, session=None, defer_repair_checks=False):
         raise
 
 
-def rerun_checks(run, state):
+def rerun_checks(run, state, *, live_repair_fd=None):
     require_current_protocol(state)
     if state['mode'] not in ('implementation', 'diff') or not state.get('check_commands'):
         raise ReviewError('Check reruns require a current implementation or diff review with configured checks.')
@@ -2094,7 +2108,7 @@ def rerun_checks(run, state):
     else:
         state.update(status=previous_status, error=previous_error)
     save(run, state)
-    finish_local(run, state)
+    finish_local(run, state, live_repair_fd=live_repair_fd)
     render(run, state)
 
 
@@ -2152,7 +2166,43 @@ def completion_report(state):
     return '\n'.join(lines)
 
 
-def finish_local(run, state):
+def offer_live_repair(state, repair, fd):
+    # Only the current finalization transition calls this. A stale, unavailable
+    # or lost advisory must never block completion or start a second attempt.
+    try:
+        recheck = next(e for e in reversed(state['ledger']) if e['stage'] == 'recheck')
+        if (Path.cwd() != Path(state['project']) or not diff_checks_current(state) or
+                repair['handoff_revision'] >= recheck['handoff_revision'] or
+                repair['target_after'] != state['target_fingerprint'] or
+                recheck['target_after'] != state['target_fingerprint'] or
+                recheck['target_before'] != state['target_fingerprint'] or
+                recheck['finding_assessments'] != finding_assessments(state['findings']) or
+                any(recheck['agent'].get(k) != v for k, v in agent_candidate(state, 'opus').items())):
+            return
+        checks = {c['id'] for index, c in enumerate(state['checks'], 1)
+                  if re.fullmatch(rf'CHECK-{state["round"]}-(?:R[0-9]+-)?{index}', c['id'])}
+        changed_ids = repair.get('changed_finding_ids')
+        if not isinstance(changed_ids, list) or not set(changed_ids) <= set(repair['finding_ids']):
+            return
+        if not any(item['disposition'] == 'ACCEPTED' and item['verification_status'] == 'PASSED'
+                   and item['id'] in changed_ids
+                   and checks.intersection(item['verification_evidence']) for item in state['findings']):
+            return
+        # The dedicated pipe is caller-owned. Never send to a file or mix with logs.
+        if fd < 3 or not stat.S_ISFIFO(os.fstat(fd).st_mode):
+            raise OSError
+        if (any(os.path.samestat(os.fstat(fd), os.fstat(log)) for log in (1, 2)) or
+                not select.select([], [fd], [], 0)[1]):
+            raise OSError
+        message = b'{"version":1,"event":"reviewed_repair"}\n'
+        if os.write(fd, message) != len(message):
+            raise OSError
+    except (AttributeError, KeyError, TypeError, ValueError, OSError, OverflowError, StopIteration, ReviewError):
+        with contextlib.suppress(OSError):
+            print('Live repair signal unavailable. Do not replay.', file=sys.stderr)
+
+
+def finish_local(run, state, *, live_repair_fd=None):
     if not (local_finalization(state) and state['stage'] == 'finalize' and state['status'] == 'ready'):
         return
     effective_profile(state)
@@ -2171,6 +2221,9 @@ def finish_local(run, state):
     repair = next((e for e in state['ledger'] if e['stage'] == 'repair'), None)
     if (state['status'] == 'complete' and repair and repair['target_before'] != repair['target_after']
             and any(f['disposition'] == 'ACCEPTED' for f in state['findings'])):
+        if live_repair_fd is not None:
+            offer_live_repair(state, repair, live_repair_fd)
+            return
         print('Private draft candidate. Primary interactive chat only, follow the reviewed repair procedure '
               'in references/cli.md before returning. No save, retry or sharing.', flush=True)
 
@@ -2465,7 +2518,7 @@ def validate_writer_switch(run, state):
 
 
 def advance(run, state, external_coordinator=False, reviewer_only=False, codex_read_only=False,
-            codex_repair_only=False, codex_research_only=False):
+            codex_repair_only=False, codex_research_only=False, live_repair_fd=None):
     require_current_protocol(state)
     assert_fresh(state)
     if codex_read_only:
@@ -2477,7 +2530,7 @@ def advance(run, state, external_coordinator=False, reviewer_only=False, codex_r
     if state['status'] != 'ready':
         raise ReviewError(f'Run is {state["status"]}; inspect status before resuming.')
     if local_finalization(state) and state['stage'] == 'finalize':
-        finish_local(run, state)
+        finish_local(run, state, live_repair_fd=live_repair_fd)
         return
     if local_finalization(state) and state['stage'] == 'recheck' and not checks_pass(state):
         state.update(status='blocked', error='Post-repair checks are missing or failing; '
@@ -3749,6 +3802,9 @@ def build_parser():
     for action in ('run', 'step', 'status', 'retry', 'recover-startup', 'rerun-checks', 'reconcile', 'submit', 'decide'):
         p = sub.add_parser(action)
         p.add_argument('run', type=Path)
+        if action in ('run', 'step', 'submit', 'rerun-checks'):
+            p.add_argument('--live-repair-fd', type=int,
+                           help='Send a one-time reviewed repair opportunity to a dedicated live pipe.')
         if action in ('run', 'step'):
             p.add_argument('--external-coordinator', dest='external_coordinator',
                            action='store_true',
@@ -3834,7 +3890,7 @@ def main():
             elif args.action == 'recover-startup':
                 recover_startup(run, state)
             elif args.action == 'rerun-checks':
-                rerun_checks(run, state)
+                rerun_checks(run, state, live_repair_fd=args.live_repair_fd)
             elif args.action == 'reconcile':
                 reconcile(run, state, args.note)
             elif args.action == 'decide':
@@ -3854,7 +3910,7 @@ def main():
                 data = read_json(args.response)
                 config = external_submission_config(state, args.model, args.effort)
                 accept(run, state, data, config)
-                finish_local(run, state)
+                finish_local(run, state, live_repair_fd=args.live_repair_fd)
             else:
                 if args.action == 'step' and args.codex_read_only:
                     guard_codex_read_only(state, args.external_coordinator)
@@ -3879,6 +3935,7 @@ def main():
                         model, effort = agent_settings(state, role(state))
                         print(f'{state["stage"]}: {model} ({effort})', flush=True)
                     advance(run, state, args.external_coordinator,
+                            live_repair_fd=args.live_repair_fd,
                             reviewer_only=args.action == 'step' and args.reviewer_only,
                             codex_read_only=args.action == 'step' and args.codex_read_only,
                             codex_repair_only=args.action == 'step' and args.codex_repair_only,
@@ -3886,7 +3943,7 @@ def main():
                     if args.action == 'step':
                         if not (args.reviewer_only or args.codex_read_only or args.codex_repair_only or
                                 args.codex_research_only):
-                            finish_local(run, state)
+                            finish_local(run, state, live_repair_fd=args.live_repair_fd)
                         break
             render(run, state)
             print(dumps(status_payload(run, state)), end='')
