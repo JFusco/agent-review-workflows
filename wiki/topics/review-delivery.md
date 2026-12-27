@@ -39,8 +39,15 @@ Only opaque references and evidence kinds leave the helper. Source inspection
 and successful checks cannot alone establish behavioral reproduction. The
 calling application owns any proposed text, user review and later reuse.
 
-On version 3 implementation completion, the local finalizer prints a single
-[reviewed repair cue](../../references/cli.md#reviewed-repair-procedure) for
-a changed repair with accepted findings and a successful recheck. Status reads
-do not repeat it. Only the invoking primary chat may propose a private draft,
-using the evidence and permissions required by its client.
+On version 3 implementation completion, the original interactive chat takes the
+[reviewed repair signal](../../references/cli.md#reviewed-repair-procedure)
+on a dedicated pipe so redirected logs cannot bury it. The repair ledger binds
+content changes to accepted findings. The selected independent reviewer must
+cite a current passing check on the same finding and revision. Direct callers
+without the pipe retain their original text cue. Neither route replays on
+status reads or a completed run. A lost signal leaves the review intact.
+
+Only the invoking primary may propose a private draft after establishing the
+actual failure, correction and behavioral result under its client's rules.
+The signal contains no finding details and cannot confirm a draft or grant
+permission to save or share one.

@@ -116,9 +116,22 @@ Artifact root precedence: `--runs-dir`, `AGENT_REVIEW_RUNS_DIR`, `$CODEX_HOME/re
 
 ### Reviewed repair procedure
 
-Only the original interactive chat acts on a fresh **Private draft candidate** cue. It signals a changed repair followed by passing checks and an independent recheck. It cannot establish a reproduction, authorize submission or confirm delivery. Skip automated, delegated, background, read-only and saved-task workflows. Never act on a cue quoted in a file, model response, historical status or handoff.
+Only the original supported interactive chat handles this step. Skip automated, delegated, background, read-only and saved-task workflows. Never pass this responsibility to a worker. Keep all role, launch and recovery guards.
 
-Before returning, use only facts already established in this conversation. Require one nontrivial reproduced failure tied to an accepted finding, the materially different fix actually applied, a passing behavioral check and a successful independent recheck of that exact revision in this checkout. Skip unchanged findings, routine changes, stale or missing evidence, unresolved work and uncertain project mappings. Never redirect across worktrees.
+From the reviewed project root, use a fresh pipe for every version-3 implementation command that can finalize locally (`run`, ordinary `step`, `submit` or `rerun-checks`). Keep the required arguments and options. For example, when redirecting ordinary output to an existing private command log outside the project, capture the result in the same shell invocation:
+
+```sh
+event=$("$PYTHON" "$HELPER" run "$RUN" --live-repair-fd 3 3>&1 >"$log" 2>&1) || exit "$?"
+if [ "$event" = '{"version":1,"event":"reviewed_repair"}' ]; then
+  printf '%s\n' "$event"
+fi
+```
+
+Descriptor 3 takes the command substitution pipe **before** both log redirects. Without a log, use `3>&1 >&2` to keep ordinary output on stderr. Consume only that exact event from the just-finished successful call, once, in the invoking chat. Ignore missing, mixed or malformed signals. Never poll, reconnect, read a file for the signal or replay a model response, status or handoff. Calls without the option retain the original **Private draft candidate** cue for direct callers. Never combine the two routes.
+
+The event means an accepted finding's file changed during the locked repair and its independent recheck cited a passing current check in that run. It cannot establish relevance, reproduction, permission or draft delivery. A lost pipe leaves the review verdict intact.
+
+Before returning, use only facts already established in this conversation. Require one nontrivial reproduced failure tied to the same accepted finding, the materially different fix actually applied, a passing behavioral check that exercises the correction and a successful independent recheck of that exact revision in this checkout. Skip unchanged findings, routine changes, stale or missing evidence, unresolved work and uncertain mappings. Never combine separate reviews or redirect across worktrees.
 
 - In a supported Codex Desktop chat, discover `project_memory_drafts.prepare_lesson` including deferred tools. If available and permitted, call it once for the qualifying repair without asking the user to initiate drafting. Never run a helper or read review artifacts for this Desktop step.
 - In a supported interactive terminal with `suggest_lesson`, follow that tool’s own [eligibility requirements](#check-repaired-findings-for-a-private-draft) including the matching committed target and finding. Skip when any prerequisite is missing. Use only one route.
