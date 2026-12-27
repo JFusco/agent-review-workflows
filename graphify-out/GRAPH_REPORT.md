@@ -1,7 +1,7 @@
-# Graph Report - agent-review-workflows  (2026-12-22)
+# Graph Report - agent-review-workflows  (2026-12-27)
 
 ## Corpus Check
-- 31 files · ~35,906 words
+- 31 files · ~35,983 words
 - Verdict: corpus is large enough that graph structure adds value.
 
 ## Summary
@@ -10,7 +10,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `03eaf9bd`
+- Built from commit: `aac23a43`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
