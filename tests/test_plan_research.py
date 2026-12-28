@@ -48,6 +48,21 @@ class PlanResearchTests(unittest.TestCase):
             source['retrieved_on'] = datetime.now(timezone.utc).date().isoformat()
         return data
 
+    def test_reviewer_preparation_reads_accepted_brief_once(self):
+        self.assertIn('Justify a new dependency', r.prompt(self.state))
+        self.assertNotIn('Prefer the smallest sufficient change', r.prompt(self.state))
+        self.accept(self.brief())
+        with patch.object(r, 'accepted_research', wraps=r.accepted_research) as reads:
+            packet = r.packet(self.state)
+            schema = r.provider_schema(self.state, catalog=packet['evidence_catalog'])
+            text = r.prompt(self.state, handoff=packet, schema=schema)
+            self.assertIn(r.dumps(packet), text)
+            reads.assert_called_once_with(self.state)
+        artifact = r.Path(self.state['research']['artifact'])
+        artifact.write_text('{}')
+        with self.assertRaises(r.ReviewError):
+            r.packet(self.state)
+
     def test_start_snapshots_and_freezes_research_without_provider(self):
         with patch.object(r, 'execute_process', side_effect=AssertionError('No provider at start')):
             run, state = r.initialize(self.args)

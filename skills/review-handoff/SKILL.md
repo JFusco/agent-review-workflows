@@ -7,13 +7,11 @@ description: Dispatches the next authorized stage of an existing plan, implement
 
 Use an existing run directory supplied by the user or unambiguously identified in the conversation. Ask for the run when missing or ambiguous; never select the latest run automatically. This skill does not start a review or prepare general-purpose handoff prose.
 
-Read [Single-stage handoff](references/cli.md#single-stage-handoff) for the command sequence and resolve the installed helper and interpreter as described at the top of that reference. Use its linked Claude login procedure when the sandbox hides the host login.
+Read [Resolve the helper](references/cli.md#resolve-the-helper) and [Single-stage handoff](references/cli.md#single-stage-handoff). That section defines all approved launch guards and fallback limits.
 
-Respect the invoking conversation's permissions and mode. Do not dispatch an implementation repair from Plan mode. The existing run must already authorize the stage and repair scope; the skill adds no authority.
+Inspect `status RUN`. For a ready, authorized stage use only `step RUN` with the frozen configuration. Respect the conversation's permissions. Never launch repair in Plan mode. Add no judgment or instructions to the packet. Do not use `run`, direct provider calls or external coordination.
 
-Inspect `status RUN`. When ready and authorized, dispatch at most one provider stage with `step RUN`, using the frozen CLI role configuration and recorded fallback policy, including the [pre-session repair restriction](references/cli.md#repair-fallback). A step may try the remaining frozen candidates within that stage, without advancing another stage. Use only the CLI procedure's explicit host launch guards when authorized: Claude reviewer-only, one ready Codex read-only attempt, or one locked sandboxed repair writer. Do not use `run`, external-coordinator flags, or direct provider calls. The helper supplies the canonical packet and stage-specific response schema and selects the receiving agent; do not summarize or rewrite its input.
-
-An ordinary step also completes an eligible version-3 local finalization tail. Guarded host steps defer any local tail; an accepted guarded repair also defers post-repair checks to sandbox continuation. Stop after the attempt and any ordinary local tail, even if another provider stage is ready. A `reported` diff run is terminal. The documented Claude auth preflight may continue with one guarded host reviewer step while the stage remains ready. For any other non-ready status or error, report it and link [Recovery](references/cli.md#recovery); do not retry, recover startup, reconcile, submit judgments, or decide for the user. If command output is incomplete, inspect `status RUN` without replaying the step.
+Stop after one provider stage and any eligible ordinary local tail. Guarded host steps defer local completion and repair checks to the sandbox. If output is lost inspect status only. For non-ready runs or errors report the blocker and link [recovery](references/cli.md#recovery). Never retry, replay a writer, reconcile or decide for the user.
 
 If local completion emits “Private draft candidate”, the primary interactive chat follows the [reviewed repair procedure](references/cli.md#reviewed-repair-procedure) before returning. This never starts another review stage.
 

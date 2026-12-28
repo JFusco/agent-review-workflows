@@ -1,7 +1,13 @@
 ---
-issues: ['https://github.com/JFusco/agent-review-workflows/issues/53', 'https://github.com/JFusco/agent-review-workflows/issues/62']
+issues: ['https://github.com/JFusco/agent-review-workflows/issues/53', 'https://github.com/JFusco/agent-review-workflows/issues/62', 'https://github.com/JFusco/agent-review-workflows/issues/164']
 ---
 # Review delivery
+
+A clean summary requires a matching terminal artifact, even for an empty or
+entirely rejected finding list. Validate current check identity, typed results
+and stored evidence. A successful ordinary retry can share an ID with a
+failed attempt. Private draft eligibility still rejects conflicting outcomes.
+Coverage is a separate judgment about the behavior each check exercised.
 
 The opt-in `review-delivery` skill assesses one explicit GitHub PR against a
 terminal implementation or diff review. The `delivery-evidence` helper collects the

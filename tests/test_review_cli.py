@@ -166,6 +166,7 @@ class ReviewTests(unittest.TestCase):
                 self.assertFalse(r.capacity_failure(self.run, message))
 
     def test_readonly_fallback_preserves_packet_and_uses_fresh_session(self):
+        self.use_passing_check()
         self.state['stage'] = 'adjudicate'
         self.state['findings'] = [finding()]
         self.state['sessions']['astra'] = '11111111-1111-4111-8111-111111111111'
@@ -197,6 +198,7 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(r.agent_settings(saved, 'astra'), ('gpt-6.2-sol', 'xhigh'))
 
     def test_fallback_exhaustion_blocks_and_retry_does_not_restart_chain(self):
+        self.use_passing_check()
         self.state['stage'] = 'adjudicate'
         with patch.object(r, 'execute_process', side_effect=r.ProviderCallError('fixture capacity')) as execute:
             with self.assertRaises(r.ProviderCallError):
@@ -229,6 +231,7 @@ class ReviewTests(unittest.TestCase):
         self.assertNotIn('resume', argv)
 
     def test_fallback_does_not_replay_writer_or_invalid_response(self):
+        self.use_passing_check()
         self.state['stage'] = 'adjudicate'
         with patch.object(r, 'execute_process'), \
                 patch.object(r, 'extract_response', side_effect=r.ReviewError('invalid handoff')):
@@ -246,6 +249,7 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(self.state['fallback_history'], [])
 
     def test_fallback_rejects_changed_target(self):
+        self.use_passing_check()
         self.state['stage'] = 'adjudicate'
         def changed(*args):
             (self.project/'calculator.py').write_text('unexpected change')
@@ -256,7 +260,28 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(execute.call_count, 1)
         self.assertEqual(self.state['fallback_history'], [])
 
+    def test_fallback_rejects_changed_original_packet_version_before_launch(self):
+        self.use_passing_check()
+        self.state['stage'] = 'adjudicate'
+        revision = self.state['handoff_revision']
+        original = self.run/'original.json'
+
+        def fail(argv, cwd, content, call_dir, timeout):
+            r.write_new(call_dir/'invocation.json', {'argv': argv})
+            r.save_text(original, r.dumps(dict(r.read_json(original), packet_version=1)))
+            raise r.ProviderCallError('Fixture timeout')
+
+        with patch.object(r, 'execute_process', side_effect=fail) as execute, \
+                patch.object(r, 'accept') as accept, self.assertRaisesRegex(r.ReviewError, 'disagrees'):
+            r.advance(self.run, self.state)
+        execute.assert_called_once()
+        accept.assert_not_called()
+        first_call, = (self.run/'calls').iterdir()
+        self.assertEqual(r.read_json(first_call/'invocation.json')['argv'], execute.call_args.args[0])
+        self.assertEqual(r.read_json(self.run/'state.json')['handoff_revision'], revision)
+
     def test_live_process_and_interruption_do_not_fall_back(self):
+        self.use_passing_check()
         call = self.root/'live-call'
         call.mkdir()
         r.write_new(call/'started.json', {'process_group': 12345})
@@ -857,6 +882,7 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(sorted((self.run/'artifacts').glob('*.json')), artifacts)
 
     def test_rejected_post_write_response_requires_inspected_reconciliation(self):
+        self.use_passing_check()
         self.to_repair()
         bad = self.repair_response()
         bad['assessments'][0]['evidence'] = 'Paraphrased after implementation.'
@@ -889,6 +915,7 @@ class ReviewTests(unittest.TestCase):
                          ['review', 'adjudicate', 'reconcile'])
 
     def test_repair_execution_failure_has_distinct_diagnostic(self):
+        self.use_passing_check()
         self.to_repair()
         with patch.object(r, 'assert_claude_auth'), \
                 patch.object(r, 'execute_process', side_effect=r.ReviewError('Agent exited 1')):
@@ -1337,6 +1364,7 @@ class ReviewTests(unittest.TestCase):
         args.implementer_model = 'claude-opus-5-5'
         args.implementer_effort = 'high'
         self.run, self.state = r.initialize(args)
+        self.use_passing_check()
         self.to_repair()
         command = r.command
         def logged_out(argv, *args, **kwargs):
@@ -1615,9 +1643,9 @@ class ReviewTests(unittest.TestCase):
             r.main()
         advance.assert_called_once()
         self.assertEqual(list((run/'calls').iterdir()), [])
-        self.state['check_commands'] = [[sys.executable, '-c', 'pass']]
+        self.state['check_commands'] = [[sys.executable, '-c', 'raise SystemExit(1)']]
         r.perform_checks(self.run, self.state)
-        self.state['checks'][0]['exit_code'] = 1
+        self.assertEqual(self.state['checks'][0]['exit_code'], 1)
         r.save(self.run, self.state)
         with patch.object(sys, 'argv', ['review_cli.py', 'step', str(self.run), '--reviewer-only']), \
                 patch('sys.stdout', new_callable=io.StringIO), patch.object(r, 'advance') as advance:
@@ -1721,6 +1749,7 @@ class ReviewTests(unittest.TestCase):
 
 
     def test_external_coordinator_yield(self):
+        self.use_passing_check()
         self.state['stage']='adjudicate'
         self.state['agent_profile']['coordinator'] = {'model': 'gpt-6-luna', 'effort': 'high'}
         r.advance(self.run,self.state,external_coordinator=True)
@@ -1728,6 +1757,8 @@ class ReviewTests(unittest.TestCase):
         request=r.read_json(self.run/'external-request.json')
         self.assertEqual(request['required_model'],'gpt-6-luna')
         self.assertEqual(request['required_effort'],'high')
+        self.assertIn(r.dumps(request['packet']), request['prompt'])
+        self.assertEqual(request['schema'], r.provider_schema(self.state))
         self.assertEqual(request['packet']['run_id'],self.state['run_id'])
 
     def test_external_submission_must_match_frozen_profile(self):
@@ -1866,6 +1897,123 @@ class ReviewTests(unittest.TestCase):
         call=self.root/'call'; call.mkdir()
         (call/'stdout.log').write_text(json.dumps({'structured_output':self.response([]),'session_id':str(__import__('uuid').uuid4()),'modelUsage':{'wrong-model':{}}}))
         with self.assertRaises(r.ReviewError): r.extract_response(self.state,call)
+
+    def test_packet_references_current_and_preserves_retained_unicode_receipts(self):
+        self.use_passing_check()
+        receipt = self.state['checks'][0]
+        receipt['output'] = 'Δ current ' * 50000
+        old = dict(receipt, id='CHECK-0-R1-1', output='earlier receipt')
+        self.state.update(cited_check_receipts={old['id']: old}, check_rerun_count=1)
+        current = r.packet(self.state)
+        catalog = current['evidence_catalog']
+        self.assertEqual(catalog[old['id']], old)
+        self.assertEqual(current['checks'][catalog[receipt['id']]['checks_index']], receipt)
+        self.assertEqual(r.evidence_catalog(self.state)[receipt['id']], receipt)
+        self.assertEqual(r.prompt(self.state).count('Δ current '), 50000)
+        legacy = dict(self.state)
+        legacy.pop('packet_version')
+        self.assertEqual(r.packet(legacy)['evidence_catalog'][receipt['id']], receipt)
+        self.assertEqual(r.prompt(legacy).count('Δ current '), 100000)
+
+    def test_initial_schema_and_intake_own_the_same_fields(self):
+        for mode in ('implementation', 'diff'):
+            if mode == 'diff':
+                self.start_diff()
+            schema = r.provider_schema(self.state)
+            argv = r.cli_argv(self.state, self.run/'calls')
+            self.assertEqual(json.loads(argv[argv.index('--json-schema') + 1]), schema)
+            validator = r.Draft202012Validator(schema)
+            for valid in (self.response([]), self.response([finding()])):
+                validator.validate(valid)
+                r.validate_response(self.state, r.normalize_response(self.state, valid))
+            for field, value in [('disposition', 'ACCEPTED'), ('verification_status', 'PASSED'),
+                                 ('verification_evidence', ['SOURCE:calculator.py']), ('plan_markdown', 'text')]:
+                invalid = self.response([finding()])
+                (invalid if field == 'plan_markdown' else invalid['findings'][0])[field] = value
+                self.assertFalse(validator.is_valid(invalid))
+                with self.assertRaises(r.ReviewError):
+                    r.validate_response(self.state, r.normalize_response(self.state, invalid))
+            legacy = dict(self.state)
+            legacy.pop('packet_version')
+            self.assertNotIn('packet_version', r.packet(legacy))
+            self.assertIn('ACCEPTED', r.provider_schema(legacy)['properties']['findings']['items']
+                          ['properties']['disposition']['enum'])
+
+    def test_numeric_id_uses_bounded_correction_with_field_diagnostic(self):
+        for corrected in (True, False):
+            self.run, self.state = r.initialize(copy.deepcopy(self.args))
+            self.state['agent_fallbacks']['reviewer'] = []
+            self.use_passing_check()
+            invalid = self.response([dict(finding(), id=1)])
+            config = {**r.agent_candidate(self.state, 'opus'), 'observed': {'source': 'fixture'}}
+            outputs = [(invalid, None, config), (self.response([]) if corrected else invalid, None, config)]
+            with patch.object(r, 'execute_process') as execute, patch.object(r, 'assert_claude_auth'), \
+                    patch.object(r, 'extract_response', side_effect=outputs):
+                if corrected:
+                    r.advance(self.run, self.state)
+                else:
+                    with self.assertRaisesRegex(r.ContractResponseError, r'findings\[0\].id'):
+                        r.advance(self.run, self.state)
+            self.assertEqual(execute.call_count, 2)
+            self.assertIn('findings[0].id', execute.call_args.args[2])
+            self.assertEqual(len(self.state['response_corrections']), 1)
+            self.assertEqual(self.state['handoff_revision'], int(corrected))
+            self.assertEqual(len(self.state['response_rejections']), 1 if corrected else 2)
+
+    def test_marked_guidance_and_stage_contracts(self):
+        self.use_passing_check()
+        self.to_repair()
+        for mode, stages in [('implementation', ('review', 'adjudicate', 'repair', 'recheck')),
+                             ('diff', ('review', 'adjudicate'))]:
+            if mode == 'diff':
+                self.start_diff()
+            for stage in stages:
+                with self.subTest(mode=mode, stage=stage):
+                    state = dict(self.state, mode=mode, stage=stage)
+                    text = r.prompt(state)
+                    self.assertEqual(text.count('Prefer the smallest sufficient change'), int(stage != 'repair'))
+                    self.assertEqual('Keep unsupported preferences' in text, stage == 'adjudicate')
+                    self.assertEqual('Reuse existing coverage' in text, stage == 'repair')
+                    self.assertEqual('Reopen settled concerns' in text, stage == 'recheck')
+                    self.assertNotIn('Justify a new dependency', text)
+                    schema = r.provider_schema(state)
+                    validator = r.Draft202012Validator(schema)
+                    response = self.repair_response() if stage == 'repair' else dict(self.response([]), stage=stage)
+                    validator.validate(response)
+                    self.assertFalse(validator.is_valid(dict(response, stage='research')))
+                    if stage == 'repair':
+                        self.assertIn(r.dumps(schema), text)
+
+    def test_batched_literal_membership_preserves_distinct_line_breaks(self):
+        names = ['a\rb', '[a] file', 'removed', 'partial']
+        for name in names:
+            (self.project/name).write_text('was\n')
+        base = self.commit_fixture(*names)
+        (self.project/'removed').unlink()
+        (self.project/'partial').write_text('staged\n')
+        subprocess.run(['git', 'add', 'partial'], cwd=self.project, check=True)
+        (self.project/'partial').write_text('after\n')
+        for name in ['a\nb', 'new name']:
+            (self.project/name).write_text('new\n')
+        scope = names + ['a\nb', 'new name']
+        with patch.object(r.subprocess, 'run', wraps=subprocess.run) as calls:
+            text = r.scoped_diff(self.project, base, scope)
+        self.assertEqual(sum('ls-files' in c.args[0] for c in calls.call_args_list), 1)
+        self.assertEqual([c.args[0][-1] for c in calls.call_args_list if '--no-index' in c.args[0]], scope[-2:])
+        self.assertIn('deleted file mode', text)
+        self.assertIn('+after', text)
+        run = subprocess.run
+        for failure in (None, subprocess.TimeoutExpired('git ls-files', 30), OSError('fixture launch failure')):
+            def fail_listing(argv, *args, **kwargs):
+                if 'ls-files' not in argv:
+                    return run(argv, *args, **kwargs)
+                if failure is not None:
+                    raise failure
+                return subprocess.CompletedProcess(argv, 1)
+
+            with self.subTest(failure=failure), patch.object(r.subprocess, 'run', side_effect=fail_listing), \
+                    self.assertRaisesRegex(r.ReviewError, 'Cannot determine tracked paths for the scoped diff'):
+                r.scoped_diff(self.project, base, scope)
 
     def test_provider_schema_preserves_contract(self):
         self.assertNotIn('$schema', r.PROVIDER_SCHEMA)
@@ -2128,6 +2276,7 @@ class ReviewTests(unittest.TestCase):
             if group is not None: os.killpg(group, signal.SIGTERM)
 
     def test_provider_schema_omits_catalog_enum_and_validation_limits_references(self):
+        self.state['stage'] = 'recheck'
         # Issue #67 shape: 30 scoped sources sharing a long prefix plus 4 checks.
         catalog = {**{f'SOURCE:frontend/components/reports/file-{i}.tsx': {} for i in range(30)},
                    **{f'CHECK-0-{i}': {} for i in range(4)}}
@@ -2189,6 +2338,7 @@ class ReviewTests(unittest.TestCase):
         for dispositions, calls in ((['OPEN', 'ACCEPTED'], 2), (['OPEN'] * 4, 4)):
             with self.subTest(dispositions=dispositions):
                 self.run, self.state = r.initialize(copy.deepcopy(self.args))
+                self.use_passing_check()
                 self.state.update(stage='adjudicate', findings=[finding()])
                 r.save(self.run, self.state)
                 prompts, pending = [], list(dispositions)
@@ -2246,6 +2396,7 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(self.state.get('fallback_history', []), [])
 
     def test_retry_records_bounded_timeout_change(self):
+        self.use_passing_check()
         self.state.update(stage='adjudicate', status='blocked', findings=[finding()])
         r.save(self.run, self.state)
         for value in ('0', '14401'):

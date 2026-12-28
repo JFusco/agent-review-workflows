@@ -387,9 +387,11 @@ class MechanicsTests(MechanicsFixture, unittest.TestCase):
         self.state['check_commands'] = [[sys.executable, '-c',
             f'import pathlib,sys; sys.exit(0 if pathlib.Path({str(marker)!r}).exists() else 1)']]
         self.to_repair()
-        source = self.project/'calculator.py'
-        source.write_text(source.read_text().replace('(len(values) + 1)', 'len(values)'))
-        self.accept(self.repair_response())
+        r.perform_checks(self.run, self.state)
+        r.save(self.run, self.state)
+        execute, extract = self.fake_dispatch('repair')
+        with execute, extract:
+            self.cli('step')
         checked = self.response()
         checked['findings'][0].update(verification_status='BLOCKED',
             verification_evidence=['SOURCE:calculator.py', 'CHECK-1-1'],
@@ -432,6 +434,68 @@ class MechanicsTests(MechanicsFixture, unittest.TestCase):
         self.assertEqual([e['stage'] for e in self.state['ledger']].count('repair'), 1)
         self.assertEqual(self.state['ledger'][-2]['stage'], 'recheck')
 
+    def test_recheck_retry_uses_current_receipt_over_retained_same_id(self):
+        marker = self.check_blocked_recheck()
+        marker.touch()
+        self.cli('rerun-checks')
+        ready = r.read_json(self.run/'state.json')
+        self.assertEqual((ready['status'], ready['checks'][0]['id']), ('ready', 'CHECK-1-R1-1'))
+        retained = ready['cited_check_receipts']['CHECK-1-1']
+        self.assertEqual(r.cited_check(ready, 'CHECK-1-1'), retained)
+        with patch.object(r, 'assert_claude_auth'), patch.object(r, 'select_fallback', return_value=False), \
+                patch.object(r, 'execute_process', side_effect=r.ProviderCallError('Fixture timeout')), \
+                patch('sys.stderr', io.StringIO()), self.assertRaises(SystemExit):
+            self.cli('run')
+        self.assertEqual(r.read_json(self.run/'state.json')['status'], 'blocked')
+        self.cli('retry')
+        ready = r.read_json(self.run/'state.json')
+        current, = ready['checks']
+        self.assertEqual((ready['status'], current['id'], current['exit_code']), ('ready', 'CHECK-1-1', 0))
+        self.assertEqual(ready['cited_check_receipts']['CHECK-1-1'], retained)
+        self.assertEqual(r.cited_check(ready, 'CHECK-1-1'), current)
+        self.assertIsNone(r.cited_check(dict(ready, checks=[current, current]), 'CHECK-1-1'))
+        self.assertTrue(r.persisted_checks(self.run, ready))
+        execute, extract = self.fake_dispatch('repair')
+        with execute, extract, patch.object(r, 'assert_claude_auth'):
+            self.cli('run')
+        self.assertEqual(r.read_json(self.run/'state.json')['status'], 'complete')
+        self.assertEqual(len(list((self.run/'calls').glob('*-repair'))), 1)
+        self.assertEqual(len(list((self.run/'calls').glob('*-recheck'))), 2)
+
+    def test_initial_review_retry_replaces_partial_check_batch_before_dispatch(self):
+        first, second = [[sys.executable, '-c', f'print({number})'] for number in (1, 2)]
+        self.state['check_commands'] = [first, second]
+        r.save(self.run, self.state)
+        real_execute = r.execute_process
+        _, extract = self.fake_dispatch()
+        calls = []
+
+        def dispatch(argv, cwd, content, call_dir, timeout, require_success=True):
+            if call_dir.parent.name == 'checks':
+                calls.append(argv)
+                if calls == [first, second]:
+                    raise r.ProviderCallError('Fixture timeout')
+                return real_execute(argv, cwd, content, call_dir, timeout, require_success)
+            state = r.read_json(self.run/'state.json')
+            self.assertEqual(calls, [first, second, first, second])
+            self.assertTrue(r.persisted_checks(self.run, state))
+            calls.append('review')
+            return 0
+
+        with patch.object(r, 'execute_process', side_effect=dispatch), extract, patch.object(r, 'assert_claude_auth'):
+            with patch('sys.stderr', io.StringIO()), self.assertRaises(SystemExit):
+                self.cli('run')
+            blocked = r.read_json(self.run/'state.json')
+            self.assertEqual((blocked['status'], [c['id'] for c in blocked['checks']]), ('blocked', ['CHECK-0-1']))
+            self.cli('retry')
+            with patch('sys.stderr', io.StringIO()) as stderr, self.assertRaises(SystemExit):
+                self.cli('step', '--reviewer-only')
+            self.assertIn('requires current check receipts', stderr.getvalue())
+            self.assertEqual(calls, [first, second])
+            self.cli('run')
+        self.assertEqual(calls, [first, second, first, second, 'review'])
+        self.assertEqual(r.read_json(self.run/'state.json')['status'], 'complete')
+
     def test_failed_checks_pause_before_reviewer_dispatch(self):
         marker = self.root/'check-ready'
         self.state['check_commands'] = [[sys.executable, '-c',
@@ -459,6 +523,31 @@ class MechanicsTests(MechanicsFixture, unittest.TestCase):
         self.assertEqual(self.state['status'], 'complete')
         self.assertEqual([e['stage'] for e in self.state['ledger']].count('recheck'), 1)
         self.assertEqual(self.state['round'], 1)
+
+    def test_ordinary_retry_can_replace_failed_receipt_without_replaying_writer(self):
+        marker = self.root/'post-repair'
+        self.state['check_commands'] = [[sys.executable, '-c',
+                                         f'from pathlib import Path; assert Path({str(marker)!r}).exists()']]
+        r.perform_checks(self.run, self.state)
+        self.to_repair()
+        (self.project/'calculator.py').write_text('def average(values): return sum(values)/len(values)\n')
+        self.accept(self.repair_response())
+        r.advance(self.run, self.state)
+        self.assertEqual(self.state['status'], 'blocked')
+        marker.touch()
+        self.cli('retry')
+        self.state = r.read_json(self.run/'state.json')
+        self.assertTrue(r.checks_pass(self.state))
+        self.assertEqual(len(list((self.run/'checks').glob('CHECK-1-1-*.json'))), 2)
+        data = self.response()
+        data['findings'][0].update(verification_status='PASSED', verification_evidence=['SOURCE:calculator.py'],
+                                   rationale='The source now divides by the count.')
+        self.accept(data)
+        r.finish_local(self.run, self.state)
+        self.assertEqual(self.state['status'], 'complete')
+        receipts = r.snapshot_records(r.evidence_snapshot(self.run), 'checks/')
+        self.assertEqual(r.local_check_condition(self.state, receipts)['status'], 'PASS')
+        self.assertEqual([entry['stage'] for entry in self.state['ledger']].count('repair'), 1)
 
     def test_check_recovery_does_not_reopen_substantive_or_unrelated_gaps(self):
         marker = self.check_blocked_recheck()
@@ -641,6 +730,65 @@ class CollectionTests(MechanicsFixture, unittest.TestCase):
         self.assertEqual(report['status'], 'BLOCKED')
         self.assertEqual(report['conditions']['identity']['status'], 'BLOCKED')
 
+    def test_terminal_evidence_precedes_empty_and_rejected_shortcuts(self):
+        records = r.snapshot_records(r.evidence_snapshot(self.run), 'artifacts/')
+        self.assertEqual(r.finding_condition(self.state, records, [])['status'], 'PASS')
+        self.assertEqual(r.finding_condition(self.state, [], [])['status'], 'UNKNOWN')
+        terminal = next(row['value'] for row in records if row['value']['stage'] == 'finalize')
+        rejected = dict(fixtures.finding(), disposition='REJECTED', rationale='Counterexample disproved.')
+        terminal['findings'] = [rejected]
+        self.state['findings'] = [rejected]
+        self.assertEqual(r.finding_condition(self.state, records, [])['status'], 'PASS')
+        terminal['findings'] = [dict(rejected, disposition='ACCEPTED')]
+        for hidden in ([], [rejected]):
+            self.state['findings'] = hidden
+            self.assertEqual(r.finding_condition(self.state, records, [])['status'], 'BLOCKED')
+        terminal['findings'] = [None]
+        self.assertEqual(r.finding_condition(self.state, records, [])['status'], 'UNKNOWN')
+
+    def test_finding_condition_requires_agreeing_terminal_stages(self):
+        for mode in ('implementation', 'diff'):
+            with self.subTest(mode=mode):
+                if mode == 'diff':
+                    self.args.base = self.state['base']
+                    fixtures.ReviewTests.start_diff(self)
+                    self.use_passing_check()
+                    self.accept(self.response([]))
+                    self.accept(self.response([]))
+                self.assertEqual(self.state['status'], 'complete' if mode == 'implementation' else 'reported')
+                records = r.snapshot_records(r.evidence_snapshot(self.run), 'artifacts/')
+                self.assertEqual(r.finding_condition(self.state, records, [])['status'], 'PASS')
+                wrong_stage = dict(self.state, stage='review')
+                self.assertEqual(r.finding_condition(wrong_stage, records, [])['status'], 'BLOCKED')
+                ledger = copy.deepcopy(self.state['ledger'])
+                missing_stage = dict(self.state, ledger=ledger)
+                ledger[-1].pop('stage')
+                self.assertEqual(r.finding_condition(missing_stage, records, [])['status'], 'UNKNOWN')
+                ledger[-1]['stage'] = False
+                self.assertEqual(r.finding_condition(missing_stage, records, [])['status'], 'UNKNOWN')
+
+    def test_strict_receipts_match_on_disk_before_dispatch_or_completion(self):
+        current = self.state['checks'][0]
+        path = next((self.run/'checks').glob('*.json'))
+        for field, value in [('exit_code', False), ('exit_code', 0.0), ('exit_code', '0'), ('argv', ['other']),
+                             ('id', 'CHECK-0-R8-1'), ('target_fingerprint', 'old'), ('output', None)]:
+            with self.subTest(field=field, value=value):
+                check = {**current, field: value}
+                state = dict(self.state, checks=[check])
+                self.assertFalse(r.checks_pass(state))
+                self.assertFalse(r.persisted_checks(self.run, state))
+                self.assertNotEqual(r.local_check_condition(state, [{'value': check}])['status'], 'PASS')
+                path.write_text(r.dumps(check))
+                self.assertFalse(r.persisted_checks(self.run, self.state))
+                self.assertNotEqual(r.local_check_condition(self.state, [{'value': check}])['status'], 'PASS')
+                path.write_text(r.dumps(current))
+        path.unlink()
+        self.assertFalse(r.persisted_checks(self.run, self.state))
+        state = dict(self.state, status='ready', stage='adjudicate')
+        with patch.object(r, 'execute_process') as execute, self.assertRaises(r.ReviewError):
+            r.advance(self.run, state)
+        execute.assert_not_called()
+
     def test_local_checks_and_verification_conditions(self):
         receipts = [x for x in r.snapshot_records(r.evidence_snapshot(self.run), 'checks/') if '/' not in x['source'][7:]]
         self.assertEqual(r.local_check_condition(self.state, receipts)['status'], 'PASS')
@@ -648,11 +796,11 @@ class CollectionTests(MechanicsFixture, unittest.TestCase):
         self.state['checks'][0]['target_fingerprint'] = 'stale'
         self.assertEqual(r.local_check_condition(self.state, receipts)['status'], 'BLOCKED')
         self.state['findings'] = [fixtures.finding()]
-        self.assertEqual(r.finding_condition(self.state, [], [])['status'], 'BLOCKED')
+        self.assertEqual(r.finding_condition(self.state, [], [])['status'], 'UNKNOWN')
         self.state['findings'][0].update(disposition='ACCEPTED', verification_status='PASSED', verification_evidence=['SOURCE:calculator.py'])
         self.assertEqual(r.finding_condition(self.state, [], [])['status'], 'UNKNOWN')
         self.state['findings'][0].update(disposition='REJECTED')
-        self.assertEqual(r.finding_condition(self.state, [], [])['status'], 'PASS')
+        self.assertEqual(r.finding_condition(self.state, [], [])['status'], 'UNKNOWN')
 
     def test_local_checks_accept_matching_receipt_among_same_id_history(self):
         current = copy.deepcopy(self.state['checks'][0])
@@ -669,6 +817,18 @@ class CollectionTests(MechanicsFixture, unittest.TestCase):
         self.assertEqual(r.local_check_condition(self.state, receipts())['status'], 'BLOCKED')
         old_path.unlink()
         self.assertEqual(r.local_check_condition(self.state, receipts())['status'], 'UNKNOWN')
+
+    def test_local_checks_block_contradictory_ids_without_disk_proof(self):
+        receipt = self.state['checks'][0]
+        argv = receipt['argv']
+        checks = [dict(receipt, id=f'CHECK-1-R2-{i}') for i in (1, 2)]
+        state = dict(self.state, round=1, check_rerun_count=2, check_commands=[argv, argv], checks=checks)
+        self.assertEqual(r.local_check_condition(state, [{'value': c} for c in checks])['status'], 'PASS')
+        self.assertEqual(r.local_check_condition(state, [])['status'], 'UNKNOWN')
+        for check_id in ('CHECK-0-R2-1', 'CHECK-1-R2-2', 'CHECK-1-R1-1', 'CHECK-1-1'):
+            with self.subTest(check_id=check_id):
+                stale = dict(state, checks=[dict(checks[0], id=check_id), checks[1]])
+                self.assertEqual(r.local_check_condition(stale, [])['status'], 'BLOCKED')
 
 
     def test_independent_recheck_support_and_stale_references(self):
@@ -826,6 +986,46 @@ class CollectionTests(MechanicsFixture, unittest.TestCase):
             r.parse_json(r.dumps(report))
         with self.assertRaises(r.ReviewError):
             r.parse_json('{"cost":1e999}')
+
+    def test_comparison_decisions_and_optional_transport_stability(self):
+        candidate = self.comparison()
+        state = r.read_json(candidate/'state.json')
+        state['requirements'] = self.state['requirements'] + '\nKeep the other choice.'
+        r.save(candidate, state)
+        call = candidate/'calls'/'added'
+        r.write_new(call/'invocation.json', {'argv': []})
+        path = call/'input-transport.json'
+        report = r.compare_runs(self.run, candidate)
+        self.assertEqual(report['status'], 'COMPARABLE')
+        self.assertIn('effective_requirements', report['comparability']['context_differences'])
+        state.pop('requirements')
+        r.save(candidate, state)
+        before = r.evidence_snapshot(candidate)
+        data = dict(kind='file-bundle', canonical_bytes=900005, canonical_characters=900001,
+                    wire_bytes=540, wire_characters=539)
+        for value in (None, dict(data, wire_bytes=False), dict(data, wire_characters=1),
+                      dict(data, canonical_characters=1), data):
+            if value:
+                path.write_text(r.dumps(value))
+            report = r.compare_runs(self.run, candidate)
+            self.assertEqual(report['status'], 'COMPARABLE')
+            self.assertIsNone(report['candidate']['effective_requirements'])
+            transport = next(a['transport'] for a in report['candidate']['launch_attempts']
+                             if a['source'] == 'calls/added/invocation.json')
+            if value == data:
+                self.assertEqual(transport, dict(data, source='calls/added/input-transport.json'))
+            else:
+                self.assertIn('unavailable_reason', transport)
+        collect = r.run_comparison_evidence
+        for mutation in (path.unlink, lambda: path.write_text(r.dumps(data)), lambda: path.write_text('{}')):
+            def change(run, snapshot):
+                result = collect(run, snapshot)
+                if run == candidate:
+                    mutation()
+                return result
+            with patch.object(r, 'run_comparison_evidence', side_effect=change):
+                self.assertEqual(r.compare_runs(self.run, candidate)['status'], 'UNKNOWN')
+            self.assertEqual(before, r.evidence_snapshot(candidate))
 
     def test_comparison_changing_evidence_unknown(self):
         candidate = self.comparison()

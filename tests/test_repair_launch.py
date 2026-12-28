@@ -89,8 +89,27 @@ class RepairLaunchTests(MechanicsFixture, unittest.TestCase):
         self.command('recover-startup', failed=True)
         self.assertFalse(list(self.run.glob('startup-recovery-*')))
 
+    def test_startup_requires_frozen_packet_version(self):
+        self.fail_startup()
+        original = self.run/'original.json'
+        saved = r.read_json(original)
+        self.assertEqual(saved['packet_version'], 2)
+        for marker in (None, False, 2.0, 3, '2', 'absent'):
+            with self.subTest(marker=marker):
+                altered = {**saved, 'packet_version': marker}
+                if marker == 'absent':
+                    del altered['packet_version']
+                original.write_text(r.dumps(altered))
+                self.command('recover-startup', failed=True)
+        original.write_text(r.dumps(saved))
+        self.command('recover-startup')
+
     def test_recover_accepts_historical_receipts_without_provider_snapshot(self):
         # Runs saved before agent_providers recorded prompts without that packet field.
+        del self.state['packet_version']
+        original = r.read_json(self.run/'original.json')
+        del original['packet_version']
+        (self.run/'original.json').write_text(r.dumps(original))
         del self.state['agent_providers']
         r.save(self.run, self.state)
         call = self.fail_startup()
