@@ -1,10 +1,42 @@
 # CLI procedure
 
+## Resolve the helper
+
 Resolve the skill symlink to its source, then take the parent of `skills` as the installation root. Use that root's `.venv/bin/python` with `scripts/review_cli.py`. Do not assume the current working directory is the installation. All paths passed to `--scope` are project-relative **files**, including intended new or deleted files.
+
+## Ordinary startup
+
+Read [Resolve the helper](#resolve-the-helper), this section, and the applicable start section only. Use the installed Python and pinned requirements, local Git and authenticated CLIs for every reachable provider. Inspect the applicable instructions and working tree. Keep UTF-8 requirements and any draft outside the target. Record scope, constraints, acceptance criteria and authorized checks. Never include credentials. Narrow inputs above 4 MiB.
+
+Run the applicable command below. `start` snapshots inputs without dispatch. Use its exact run path for `PYTHON HELPER run RUN` and inspect `status RUN` if output is lost. For implementation in a supported interactive chat, apply the [reviewed repair procedure](#reviewed-repair-procedure) from the first completion-capable command. Return the resulting handoff and any blockers. Stop at a decision, error or terminal status.
+
+For overrides read [agent profiles](#agent-profiles) before starting. Only the helper can switch candidates under the frozen [fallback policy](#recorded-model-fallback). For saved runs inspect status and [saved contracts](#saved-contracts-and-local-finalization), then follow [recovery](#recovery) where necessary. Keep host dispatch within [Single-stage handoff](#single-stage-handoff). Never delegate recursively, publish or merge.
+
+## Plan start
+
+`PYTHON HELPER start plan --project PROJECT --requirements REQUIREMENTS --plan DRAFT [--base BASE] [--scope FILE]`
+
+Repeat scope for relevant files. An optional base includes the tracked diff for literal paths, or the whole tracked diff without scope. A previous wildcard match can make an old run stale. Preserve it and restart with the intended paths. Do not run project code during plan review.
+
+## Implementation start
+
+`PYTHON HELPER start implementation --project PROJECT --requirements REQUIREMENTS --base BASE --scope FILE --check "COMMAND"`
+
+Read [Code review inputs](#code-review-inputs). Scope bounds the one authorized repair, including companion files. Only the designated implementer may edit. Preserve the recorded base through independent recheck. Follow the [reviewed repair procedure](#reviewed-repair-procedure) when applicable.
+
+## Diff start
+
+`PYTHON HELPER start diff --project PROJECT --requirements REQUIREMENTS --base BASE --scope FILE --check "COMMAND"`
+
+Read [Code review inputs](#code-review-inputs). Dispatch both read-only stages even for an empty finding list. Report nonzero results and unverified findings without repair.
+
+## Code review inputs
+
+Supply a local commit and a nonempty literal file diff. Repeat `--scope` and `--check` as needed. Include staged, unstaged, deleted and explicitly scoped untracked files. Exclude credentials, instructions and runtime configuration. Use authorized disposable commands parsed as argv without shell operators. Checks run from the project before review and after repair. Failed results remain evidence and prevent successful implementation completion. For later PR verification read [the delivery prerequisite](#preparing-review-evidence-for-delivery) before starting.
 
 ## Review style
 
-Review packets ask each role to act as a pragmatic, minimalist senior software architect. Name exact edit locations when supported, stay with the immediate requirement, prefer simple corrections, and suggest unit tests only for critical logic, edge cases, and high-risk boundaries. Keep findings concise. A newly refined plan is an actionable checklist without a preamble; an unchanged plan retains its existing text.
+Reviewers trace the smallest sufficient change through affected callers and contracts. Preserve justified abstractions. Require concrete evidence and observable consequences for findings. Optional preferences stay outside repair. Recheck explains what each cited check demonstrates and identifies missing proof. Keep a sound plan intact.
 
 ## Agent profiles
 
@@ -79,22 +111,7 @@ A guarded host `step --reviewer-only` never launches a Codex fallback on the hos
 
 ## Start
 
-Write the user's authorized requirements, repair boundaries, acceptance checks, and relevant project prerequisites to a UTF-8 file outside the target project. Preserve a conversation draft as a separate UTF-8 plan file outside that project. Never pass credentials. For large reviews narrow scope: canonical packets retain the 4 MiB limit and are never silently truncated. See [packet delivery and sessions](#packet-delivery-and-sessions).
-
-Examples below use `PYTHON` and `HELPER` to mean the resolved interpreter and script paths; invoke them as separate shell arguments.
-
-```text
-PYTHON HELPER start plan --project /path/to/project --requirements /path/to/requirements.md --plan /path/to/draft.md --scope src/relevant.py
-PYTHON HELPER start implementation --project /path/to/project --requirements /path/to/requirements.md --scope src/changed.py --scope tests/test_changed.py --base origin/main --check "python3 -m unittest discover -s tests"
-PYTHON HELPER start diff --project /path/to/project --requirements /path/to/requirements.md --scope src/changed.py --base origin/main --check "python3 -m unittest discover -s tests"
-PYTHON HELPER start plan --project /path/to/project --requirements /path/to/requirements.md --plan /path/to/draft.md --coordinator-model gpt-6-luna --coordinator-effort high
-```
-
-`start` snapshots the target without calling a model. It prints the run directory. Select scope from the actual user request or diff. Resolve unclear targets with the user. New implementation and diff runs require `--base`, resolve it once to a local commit, require at least one `--check`, and reject an empty initial scoped diff before creating run artifacts. Plan runs may omit both. Include the exact files under review; implementation scope also bounds repair. Configuration, agent instructions, and secret files are not supported automatic repair targets.
-
-Implementation and diff targets contain the frozen base SHA, full scoped text files, and the base-to-current scoped diff. The diff includes committed, staged, unstaged, deleted, and explicitly scoped untracked files; unrelated repository changes are excluded. Scoped filenames are matched literally, including Git pathspec characters. Implementation retains the same base after repair so recheck sees the revised complete change.
-
-Checks are user-authorized local commands, parsed into argv without a shell. Shell pipelines and operators are not supported. The helper executes them from the target project before initial implementation or diff review and after each implementation repair; choose disposable/non-production checks. The reviewer receives each command, exit code, output, and target fingerprint. A nonzero result remains review evidence: it prevents implementation completion but is reported in diff mode. A command that cannot execute blocks before review. Required project browser/build/test gates still apply.
+Use [Ordinary startup](#ordinary-startup), then [Plan start](#plan-start), [Implementation start](#implementation-start) or [Diff start](#diff-start). Replace uppercase placeholders with separate arguments. Use [packet delivery and sessions](#packet-delivery-and-sessions) for transport details.
 
 ### Preparing review evidence for delivery
 
@@ -402,6 +419,10 @@ need for an authorized focused follow-up; it never starts another cycle itself.
 
 ## Saved contracts and local finalization
 
+New runs record integer `packet_version: 2` in both state and original. Missing from both selects legacy prompts, receipt copies and schemas. An unsupported or mismatched marker stops dispatch and recovery. Preserve saved prompts, transport, invocations and writer evidence exactly. When rolling back keep the matching helper available for marked runs. Never relabel a run.
+
+New initial implementation and diff findings must be OPEN and UNVERIFIED with empty verification evidence and null plan text. Current receipts occur once per packet in `checks`. Resolve a catalog `checks_index` by zero-based position and matching ID. Previously cited receipts absent from that array remain complete in the catalog for the same target. Verification requires current, typed, matching persisted receipts including exact argv, command position, attempt, output and integer exit status. Ordinary retries can reuse IDs. One exact match suffices for review and delivery. Private draft eligibility retains its stricter conflict veto.
+
 | Mode | State schema | Required markers | Completion |
 | --- | --- | --- | --- |
 | implementation | 2 | evidence 2, response 2 | Frozen coordinator finalization |
@@ -433,7 +454,7 @@ Call `step` only when `status` reports `ready` and the invoking conversation per
 
 For a Claude stage with a sandbox-hidden login, follow [Claude login visibility in a sandbox](#claude-login-visibility-in-a-sandbox). A sandboxed `step` may stop after recording initial checks but before dispatch; a subsequent approved host `step RUN --reviewer-only` is the single dispatched stage. Stop after that one reviewer dispatch. The reviewer-only guard fails before provider execution if the stage changed or initial implementation checks are missing.
 
-For a Codex startup failure, follow [Codex launch recovery](#codex-launch-recovery); an approved host `step RUN --codex-read-only` is one selected attempt and leaves any local tail ready. A ready schema-3 plan researcher uses the [research-only guard](#research-startup-recovery-and-guarded-researcher-launch). A ready locked implementation repair may instead use the explicit [repair-only guard](#repair-startup-recovery-and-guarded-writer-launch), which defers post-repair checks as well.
+For a Codex startup failure, follow [Codex launch recovery](#codex-launch-recovery); an approved host `step RUN --codex-read-only` is one selected attempt and leaves any local tail ready. A ready schema-3 plan researcher uses `--codex-research-only` under the [research-only guard](#research-startup-recovery-and-guarded-researcher-launch). A ready locked implementation repair may use `--codex-repair-only` under the [repair-only guard](#repair-startup-recovery-and-guarded-writer-launch), which defers post-repair checks as well.
 
 An ordinary step may exhaust its frozen candidates for a read-only stage or use the [pre-session repair fallback](#repair-fallback). Stop after the step and report the attempted stage, resulting status, blocker if any, and `handoff.md`. A ready next provider stage requires another invocation. An ordinary `step` completes an eligible version-3 local tail; guarded host steps defer it to sandbox continuation. A repair-only acceptance leaves recheck blocked until sandboxed checks run. A step starting at local finalization dispatches no provider. Non-ready states, including external-coordinator waits, use [Recovery](#recovery) or the existing [external submission procedure](#run-and-interact); the handoff skill performs neither automatically. If output is lost, read `status` without replaying `step`. The existing `run` command and full review skills continue to support complete cycles.
 

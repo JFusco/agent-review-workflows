@@ -1,7 +1,13 @@
 ---
-issues: ['https://github.com/JFusco/agent-review-workflows/issues/47', 'https://github.com/JFusco/agent-review-workflows/issues/62', 'https://github.com/JFusco/agent-review-workflows/issues/73']
+issues: ['https://github.com/JFusco/agent-review-workflows/issues/47', 'https://github.com/JFusco/agent-review-workflows/issues/62', 'https://github.com/JFusco/agent-review-workflows/issues/73', 'https://github.com/JFusco/agent-review-workflows/issues/164']
 ---
 # Review-suite evaluation
+
+Report effective requirements and per-attempt transport measurements
+alongside original input equality. Different operator decisions can invalidate
+a quality comparison. Missing optional measurements stay unavailable and
+changing transport evidence invalidates the comparison. Stubbed CLI
+measurements establish helper behavior only.
 
 The opt-in `review-suite-eval` skill compares two saved runs in the invoking
 conversation. Identical original requirements and targets are the prerequisite

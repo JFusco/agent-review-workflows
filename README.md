@@ -9,6 +9,8 @@ Agent Review Workflows provides six installable agent skills for evidence-backed
 - `review-delivery`: assesses an explicit GitHub PR against a terminal review run, its issue, and required checks without changing them.
 - `review-suite-eval`: compares the evidence and observable cost of two existing review runs without changing them.
 
+Start with [the shared startup instructions](references/cli.md#ordinary-startup) and the section for your mode. New packets reference each current check once. Python `jsonschema` validates response structure alongside explicit identity, freshness and permission checks. [Delivery](references/delivery.md) verifies terminal findings even for empty lists. [Comparison](references/suite-eval.md) separates original inputs, later decisions and observed transport sizes.
+
 New runs use these defaults unless an installation profile or a start flag overrides them. The helper records each [fallback](references/cli.md#recorded-model-fallback) and preserves the role's authorized scope.
 
 | Role | Primary | Fallback |

@@ -1,5 +1,7 @@
 # Required plan research
 
+Check existing mechanisms and applicable versions first. Explain which present constraint, repeated use or reproduced failure justifies a new layer. Mark evidence gaps explicitly. Each dispatch prepares the validated brief once and checks it independently at later boundaries.
+
 New plan runs use state schema 3, plan protocol 2, and research contract 1.
 `start` only snapshots inputs. The separate Codex researcher runs first; accepted
 research then enters independent review, adjudication/refinement, and independent

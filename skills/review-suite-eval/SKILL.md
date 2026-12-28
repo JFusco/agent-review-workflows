@@ -5,8 +5,4 @@ description: Compares two existing review runs for maintainers. Use when explici
 
 # Evaluate review runs
 
-Read the [comparison procedure](references/suite-eval.md). Require explicit baseline and candidate run directories. Compare their original requirements and targets exactly before drawing a comparative conclusion.
-
-Use `compare-runs` to collect recorded artifacts deterministically. Separate attempted calls from accepted stages and mark missing measurements unavailable. Judge quality only against maintainer-supplied expectations identified for this comparison.
-
-Return the evidence and limits in the conversation. Leave both runs and reviewed projects unchanged; do not dispatch a review stage.
+Read [Resolve the helper](references/cli.md#resolve-the-helper) and the [comparison procedure](references/suite-eval.md). Require two explicit run paths. Use `compare-runs` to check original inputs, decisions, launch attempts and available measurements. Judge outcomes against supplied expectations. Report evidence and limits here. Leave both runs unchanged and dispatch no stages.

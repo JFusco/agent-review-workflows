@@ -1,5 +1,7 @@
 # Plan review protocol 2
 
+Trace each material recommendation through affected callers. Preserve abstractions with demonstrated uses. Keep preferences in the summary. Reopen settled choices only on fresh evidence. Include the behavior that would distinguish a successful change from the original defect.
+
 Plan runs record `plan_protocol_version: 2`. New schema-3 runs first require
 [research contract 1](research.md); saved schema-2 runs keep their original
 two-role routing with research labeled unrecorded. The helper owns identity,

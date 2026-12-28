@@ -133,6 +133,23 @@ class PlanProtocolTests(unittest.TestCase):
         self.accept(self.response())
         self.assertEqual(self.state['status'], 'complete')
 
+    def test_plan_scope_uses_literal_tracked_paths(self):
+        names = ['pages/users/[id].tsx', 'pages/users/i.tsx', 'a b']
+        (self.project/'pages/users').mkdir(parents=True)
+        for name in names:
+            (self.project/name).write_text('base')
+        base = fixtures.ReviewTests.commit_fixture(self, *names)
+        for name in names:
+            (self.project/name).write_text('changed')
+        (self.project/'a b').unlink()
+        state = dict(self.state, scope=[names[0], names[2]], base=base)
+        text = r.target(state)['diff']
+        self.assertIn(names[0], text)
+        self.assertNotIn(names[1], text)
+        self.assertIn('deleted file mode', text)
+        self.assertIn(names[1], r.target(dict(state, scope=[]))['diff'])
+        self.assertNotIn('diff', r.target(dict(state, base=None)))
+
     def test_stage_schemas_forbid_unowned_fields(self):
         envelope = {'plan_protocol_version', 'run_id', 'stage', 'handoff_revision', 'target_fingerprint', 'summary'}
         for stage, extra in (('review', {'new_findings'}),
@@ -143,6 +160,11 @@ class PlanProtocolTests(unittest.TestCase):
             r.Draft202012Validator.check_schema(schema)
             self.assertEqual(set(schema['required']), envelope | extra)
             self.assertEqual(set(schema['properties']), envelope | extra)
+            text = r.prompt(self.state)
+            self.assertEqual(text.count('Prefer the smallest sufficient change'), 1)
+            self.assertEqual('Keep unsupported preferences' in text, stage == 'adjudicate')
+            self.assertEqual('Reopen settled concerns' in text, stage == 'recheck')
+            self.assertNotIn('Justify a new dependency', text)
             self.assertIn(r.dumps(schema), r.prompt(self.state))
             good = self.response([self.gap(adjudicated=stage == 'adjudicate')])
             self.assertTrue(r.Draft202012Validator(schema).is_valid(good))

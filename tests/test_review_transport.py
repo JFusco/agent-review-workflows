@@ -32,6 +32,21 @@ class TransportTests(unittest.TestCase):
         r.write_new(call / 'prompt.txt', content)
         return call, r.prepare_transport(content, call)
 
+    def test_recorded_wire_and_canonical_sizes_are_distinct(self):
+        self.packet['requirements'] = '🙂' * 225000
+        content = self.content(0)
+        call, wire = self.prepare(content)
+        record = r.read_json(call/'input-transport.json')
+        self.assertEqual((record['canonical_bytes'], record['canonical_characters']),
+                         (len(content.encode()), len(content)))
+        self.assertEqual((record['wire_bytes'], record['wire_characters']), (len(wire.encode()), len(wire)))
+        self.assertLess(record['wire_bytes'], record['canonical_bytes'])
+        path = 'input-transport.json'
+        snapshot = {path: {'bytes': (call/path).read_bytes(), 'error': None}}
+        self.assertEqual(r.transport_measurement(snapshot, path),
+                         {'source': path, **{key: record[key] for key in
+                            ('kind', 'canonical_bytes', 'canonical_characters', 'wire_bytes', 'wire_characters')}})
+
     def test_threshold_and_unicode_use_utf8_bytes(self):
         for extra, kind in [(0, 'inline'), (1, 'file-bundle')]:
             text = self.content(r.INLINE_BYTES + extra)

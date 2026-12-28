@@ -1,5 +1,27 @@
 # Validation record
 
+## Six-skill review evidence (2026-12-28)
+
+The untouched baseline at `a4f8e00` passed 292 Python tests and 23 tooling
+tests. Local comparisons used Python 3.13.3, jsonschema 4.26.0, Git 2.39.5,
+Node 24.14.0 and pnpm 11.1.1. The external fixture used an isolated Git project,
+stub CLIs and simulated hosted results. A 20-file clean implementation run
+dropped from 318 to 46 Git processes after initialization, with 84 to 2 during
+dispatch preparation. Plan preparation validated the accepted brief once,
+down from ten times. The mixed-path diff remained byte-identical.
+
+Both altered finding summaries changed from PASS to BLOCKED. Initial
+implementation and diff schemas rejected all eight premature field combinations.
+A 500,000-byte log moved inline, and the 2,200,000-byte log fit a file bundle.
+The byte ceiling and independent freshness checks remain in force. A frozen
+baseline writer startup failure and a pending pre-session switch resumed under
+the candidate without editing prior call evidence.
+
+These checks cover helper behavior. The requested independent reviews use
+separate live sessions. See [issue 164](https://github.com/JFusco/agent-review-workflows/issues/164)
+and its PR for paired timings, run settings and final verification. No provider
+quality, production performance or billing improvement was measured.
+
 ## Primary reviewer routing (2026-12-02)
 
 Synthetic fixtures for [#122](https://github.com/JFusco/agent-review-workflows/issues/122) exercise Codex-only plan review through recheck, including capacity fallback, with Claude unavailable. Implementation and diff fixtures cover provider selection, settings precedence, failure before run creation, and saved routing. These checks use fixture responses.
