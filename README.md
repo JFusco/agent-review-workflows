@@ -170,13 +170,17 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for environment setup, test commands, and
 
 ## Maintainer code map
 
-Graphify 0.9.36 maps maintained scripts; `.graphifyignore` excludes tests,
-documentation, generated files, dependencies, and local state. This code map
-is separate from the Markdown-only context wiki. The repository-local
-[Graphify skill](.agents/skills/graphify/SKILL.md) covers queries and refreshes.
-After `pnpm install --frozen-lockfile` and installing Graphify 0.9.36, run
-`graphify hook install` and `graphify hook status` once per clone. Native Git
-hooks refresh the map after commits and checkouts; run
-`PYTHONHASHSEED=0 graphify update .` after pulls or merges. Commit the graph,
-HTML, report, manifest, analysis, and labels; keep caches, machine paths, and
-query memory local. No agent tool hooks are installed.
+Graphify 0.9.36 maps maintained scripts. The Markdown-only context wiki records
+decisions and history. The [Graphify skill](.agents/skills/graphify/SKILL.md)
+covers map queries and local previews.
+
+GitHub [refreshes the shared map](.github/workflows/graphify-refresh.yml) after
+mapped changes reach `main`. A routine pull needs no local rebuild or map commit.
+Follow the [safe sync procedure](.agents/skills/graphify/references/sync.md)
+to protect local edits before pulling and verify the map afterward. Restoring
+an old backup over the new map can bring back obsolete changes.
+
+For a new clone, install Graphify 0.9.36, run `pnpm install --frozen-lockfile`,
+then run `graphify hook install` and `graphify hook status`. These native Git
+hooks can update local files after commits and checkouts. Keep caches, machine
+paths and query memory local. Do not install agent tool hooks.
