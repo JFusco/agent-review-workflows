@@ -1,5 +1,7 @@
 ---
 topics: [maintainer-workflow]
+issue: 'https://github.com/jfusco/agent-review-workflows/issues/169'
+issues: ['https://github.com/jfusco/agent-review-workflows/issues/169']
 ---
 
 # Preserve local work when syncing the Graphify map
