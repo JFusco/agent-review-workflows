@@ -1,7 +1,8 @@
 ---
 topics: [review-delivery]
 plans: [2026-12-22-report-draft-eligibility-for-repaired-findings-cc7b975ae1.md]
-issues: ['https://github.com/JFusco/agent-review-workflows/issues/148']
+issues: ['https://github.com/jfusco/agent-review-workflows/issues/148']
+issue: 'https://github.com/jfusco/agent-review-workflows/issues/148'
 ---
 
 # Identify repaired findings without exporting a review
