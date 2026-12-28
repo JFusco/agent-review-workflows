@@ -1,7 +1,8 @@
 ---
 topics: [review-delivery]
 plans: [2026-12-27-cue-the-primary-conversation-after-a-reviewed-repair-d3081e6b47.md]
-issues: ['https://github.com/JFusco/agent-review-workflows/issues/153']
+issues: ['https://github.com/jfusco/agent-review-workflows/issues/153']
+issue: 'https://github.com/jfusco/agent-review-workflows/issues/153'
 ---
 
 # Prompt the primary chat when a repair passes recheck
