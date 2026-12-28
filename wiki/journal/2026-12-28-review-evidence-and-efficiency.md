@@ -1,8 +1,8 @@
 ---
 topics: [review-suite-evaluation, review-delivery]
 plans: [2026-12-28-improve-the-six-agent-review-skills-463dd79529.md]
-issues: ['https://github.com/JFusco/agent-review-workflows/issues/164']
-issue: 'https://github.com/JFusco/agent-review-workflows/issues/164'
+issues: ['https://github.com/jfusco/agent-review-workflows/issues/164']
+issue: 'https://github.com/jfusco/agent-review-workflows/issues/164'
 ---
 # Verify review evidence and reduce repeated work
 
