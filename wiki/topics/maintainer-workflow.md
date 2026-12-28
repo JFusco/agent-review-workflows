@@ -10,11 +10,13 @@ configuration remains the enforcement source; history is not rewritten.
 
 ## Code map
 
-Graphify 0.9.36 maps maintained scripts. The code map was introduced from local AST extraction without model calls. A repository-local
-skill guides CLI queries and source verification. Native post-commit and
-post-checkout hooks refresh the shared map; each clone runs `graphify hook install` to register its hooks and local merge driver. The shareable graph,
-HTML, report, manifest, analysis, and labels are committed. Caches, machine
-paths, and query memory remain local; `graphify-out/memory/` stays empty.
+Graphify 0.9.36 maps maintained scripts using local AST extraction without
+model calls. GitHub publishes the tracked map after mapped changes reach
+`main`. Native Git hooks update local previews. An old preview can overwrite
+a newer map if a sync blindly restores saved files. The Graphify skill owns
+the [safe sync procedure](../../.agents/skills/graphify/references/sync.md).
+Caches, machine paths and query memory stay local. Keep `graphify-out/memory/`
+empty.
 
 The context wiki is the authority for rationale and change history, and its
 graph indexes Markdown only. Graphify's code map does not add wiki graph nodes
